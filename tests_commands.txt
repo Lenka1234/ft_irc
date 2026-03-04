@@ -1,0 +1,7 @@
+/*for testing framing*/
+
+c++ -Wall -Wextra -Werror -std=c++98 -Iinclude src/Framing.cpp test_framing.cpp -o test_framing
+
+/*for testing state*/
+
+c++ -Wall -Wextra -Werror -std=c++98 -Iinclude src/ServerState.cpp tests/test_state.cpp -o test_state

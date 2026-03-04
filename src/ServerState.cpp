@@ -6,11 +6,9 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:45:35 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/04 19:49:26 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/03/04 20:12:22 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
-
-
 
 #include "ServerState.hpp" 
 

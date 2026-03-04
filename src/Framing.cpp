@@ -6,11 +6,9 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:45:24 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/04 19:45:25 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/03/04 20:12:16 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
-
-
 
 #include "Framing.hpp" 
 
