@@ -145,12 +145,18 @@ void Server::handleClient(int fd)
 	std::string line;
 	while (popLine(cl.inbuf, line))
 	{
-		std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
+		//std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
 
-		std::string echo = line + "\r\n";
-		(void)send(fd, echo.c_str(), echo.size(), 0);
+		//std::string echo = line + "\r\n";
+		//(void)send(fd, echo.c_str(), echo.size(), 0);
 
 		// later instead of echo _dispatcher.dispatch(cl, line);
+		//while (popLine(cl.inbuf, line))
+		processLine(cl, line);
+{
+			//std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
+	// _dispatcher.dispatch(cl, line);
+}
 	}
 }
 
@@ -206,4 +212,153 @@ void Server::removeClient(int fd)
 	}
 
 	_state.clients.erase(fd);
+}
+
+void Server::sendToClient(int fd, const std::string &msg)
+{
+	(void)send(fd, msg.c_str(), msg.size(), 0);
+}
+
+
+void Server::processLine(Client &cl, const std::string &line)
+{
+	std::cout << "fd=" << cl.fd << " LINE: [" << line << "]\n";
+
+	if (line.compare(0, 5, "PASS ") == 0)
+	{
+		std::string pass = line.substr(5);
+		if (pass == _password)
+			cl.pass_ok = true;
+		return;
+	}
+
+	if (line.compare(0, 5, "NICK ") == 0)
+	{
+		cl.nick = line.substr(5);
+		tryRegister(cl);
+		return;
+	}
+
+	if (line.compare(0, 5, "USER ") == 0)
+	{
+		// USER <username> 0 * :<realname>
+		std::istringstream iss(line);
+		std::string cmd;
+		std::string username;
+		std::string mode;
+		std::string unused;
+
+		iss >> cmd >> username >> mode >> unused;
+		cl.user = username;
+
+		std::string rest;
+		std::getline(iss, rest);
+
+		if (!rest.empty() && rest[0] == ' ')
+			rest.erase(0, 1);
+		if (!rest.empty() && rest[0] == ':')
+			rest.erase(0, 1);
+
+		cl.realname = rest;
+
+		tryRegister(cl);
+		return;
+	}
+
+	if (line.compare(0, 5, "JOIN ") == 0)
+		{
+			handleJoin(cl, line);
+			return;
+		}
+
+	if (line.compare(0, 7, "CAP LS ") == 0)
+	{
+		// zatím ignoruj nebo odpověz minimalisticky
+		return;
+	}
+}
+
+void Server::tryRegister(Client &cl)
+{
+	if (cl.registered)
+		return;
+
+	if (!cl.pass_ok)
+		return;
+
+	if (cl.nick.empty())
+		return;
+
+	if (cl.user.empty())
+		return;
+
+	cl.registered = true;
+
+	sendToClient(cl.fd, ":ircserv 001 " + cl.nick +
+		" :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
+}
+
+void Server::broadcastToChannel(Channel &ch, const std::string &msg)
+{
+	for (std::map<int, ChannelMember>::iterator it = ch.members.begin();
+		 it != ch.members.end(); ++it)
+	{
+		sendToClient(it->first, msg);
+	}
+}
+
+void Server::sendNamesReply(Client &cl, Channel &ch)
+{
+	std::string names;
+
+	for (std::map<int, ChannelMember>::iterator it = ch.members.begin();
+		 it != ch.members.end(); ++it)
+	{
+		Client *member = _state.getClient(it->first);
+		if (!member)
+			continue;
+
+		if (!names.empty())
+			names += " ";
+
+		if (it->second.is_operator)
+			names += "@";
+
+		names += member->nick;
+	}
+
+	sendToClient(cl.fd, ":ircserv 353 " + cl.nick + " = " + ch.name + " :" + names + "\r\n");
+	sendToClient(cl.fd, ":ircserv 366 " + cl.nick + " " + ch.name + " :End of /NAMES list.\r\n");
+}
+
+void Server::handleJoin(Client &cl, const std::string &line)
+{
+	if (!cl.registered)
+		return;
+
+	if (line.size() <= 5)
+		return;
+
+	std::string channelName = line.substr(5);
+
+	if (channelName.empty())
+		return;
+
+	if (channelName[0] != '#')
+		return;
+
+	Channel &ch = _state.getOrCreateChannel(channelName);
+
+	bool firstMember = ch.members.empty();
+
+	if (!_state.addMember(ch, cl.fd))
+		return;
+
+	if (firstMember)
+		_state.setOperator(ch, cl.fd, true);
+
+	std::string joinMsg = ":" + cl.nick + "!" + cl.user + "@localhost JOIN " + ch.name + "\r\n";
+
+	broadcastToChannel(ch, joinMsg);
+	sendNamesReply(cl, ch);
 }

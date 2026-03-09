@@ -6,6 +6,7 @@
 #include <iostream>
 #include <cerrno>
 #include <cstring>
+#include <cstdlib>
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -13,6 +14,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sstream>
 
 #include "ServerState.hpp"
 
@@ -36,6 +38,14 @@ class Server
 
 		// pop 1 line without "\r\n", return true with success
 		bool popLine(std::string &buffer, std::string &line);
+
+		void processLine(Client &cl, const std::string &line);
+		void tryRegister(Client &cl);
+		void sendToClient(int fd, const std::string &msg);
+
+		void handleJoin(Client &cl, const std::string &line);
+		void sendNamesReply(Client &cl, Channel &ch);
+		void broadcastToChannel(Channel &ch, const std::string &msg);
 
 	public:
 		Server(int port, const std::string &password);
