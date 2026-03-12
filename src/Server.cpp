@@ -61,10 +61,62 @@ void Server::initSocket()
 	std::cout << "Server listening on port " << _port << std::endl;
 }
 
+//void Server::start()
+//{
+//	while (true)
+//	{
+//		int ret = poll(&_pollFds[0], _pollFds.size(), -1);
+//		if (ret < 0)
+//		{
+//			if (errno == EINTR)
+//				continue;
+//			std::cerr << "poll failed: " << strerror(errno) << "\n";
+//			break;
+//		}
+
+//		if (_pollFds[0].revents & POLLIN)
+//			acceptClient();
+
+//		for (size_t i = 1; i < _pollFds.size(); ++i)
+//		{
+//			int fd = _pollFds[i].fd;
+
+//			if (_pollFds[i].revents & (POLLHUP | POLLERR | POLLNVAL))
+//			{
+//				removeClient(fd);
+//				--i;
+//				continue;
+//			}
+
+//			if (_pollFds[i].revents & POLLIN)
+//			{
+//				handleClient(fd);
+//				if (i < _pollFds.size() && _pollFds[i].fd != fd)
+//					--i;
+//			}
+//		}
+//	}
+//}
+
 void Server::start()
 {
 	while (true)
 	{
+		_pollFds[0].events = POLLIN;
+		_pollFds[0].revents = 0;
+
+		for (size_t i = 1; i < _pollFds.size(); ++i)
+		{
+			int fd = _pollFds[i].fd;
+			Client *cl = _state.getClient(fd);
+
+			_pollFds[i].events = POLLIN;
+			_pollFds[i].revents = 0;
+
+			if (cl && !cl->outbuf.empty())
+				_pollFds[i].events |= POLLOUT;
+		}
+
 		int ret = poll(&_pollFds[0], _pollFds.size(), -1);
 		if (ret < 0)
 		{
@@ -88,10 +140,22 @@ void Server::start()
 				continue;
 			}
 
+			bool removed = false;
+
 			if (_pollFds[i].revents & POLLIN)
 			{
 				handleClient(fd);
-				if (i < _pollFds.size() && _pollFds[i].fd != fd)
+				if (i >= _pollFds.size() || _pollFds[i].fd != fd)
+				{
+					--i;
+					removed = true;
+				}
+			}
+
+			if (!removed && (_pollFds[i].revents & POLLOUT))
+			{
+				flushClient(fd);
+				if (i >= _pollFds.size() || _pollFds[i].fd != fd)
 					--i;
 			}
 		}
@@ -142,22 +206,28 @@ void Server::handleClient(int fd)
 
 	cl.inbuf.append(buf, n);
 
-	std::string line;
-	while (popLine(cl.inbuf, line))
-	{
-		//std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
+//	std::string line;
+//	while (popLine(cl.inbuf, line))
+//	{
+//		//std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
 
-		//std::string echo = line + "\r\n";
-		//(void)send(fd, echo.c_str(), echo.size(), 0);
+//		//std::string echo = line + "\r\n";
+//		//(void)send(fd, echo.c_str(), echo.size(), 0);
 
-		// later instead of echo _dispatcher.dispatch(cl, line);
-		//while (popLine(cl.inbuf, line))
-		processLine(cl, line);
-{
-			//std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
-	// _dispatcher.dispatch(cl, line);
-}
-	}
+//		// later instead of echo _dispatcher.dispatch(cl, line);
+//		//while (popLine(cl.inbuf, line))
+//		processLine(cl, line);
+//{
+//			//std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
+//	// _dispatcher.dispatch(cl, line);
+//}
+	//}
+	std::vector<std::string> lines = Framing::extractLines(cl.inbuf);
+
+	for (size_t i = 0; i < lines.size(); ++i)
+		{
+			processLine(cl, lines[i]);
+		}
 }
 
 void Server::acceptClient()
@@ -198,8 +268,36 @@ void Server::acceptClient()
 	}
 }
 
+//void Server::removeClient(int fd)
+//{
+//	close(fd);
+
+//	for (size_t i = 0; i < _pollFds.size(); ++i)
+//	{
+//		if (_pollFds[i].fd == fd)
+//		{
+//			_pollFds.erase(_pollFds.begin() + i);
+//			break;
+//		}
+//	}
+
+//	_state.clients.erase(fd);
+//}
+
+
 void Server::removeClient(int fd)
 {
+	for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
+		 it != _state.channels.end(); )
+	{
+		it->second.members.erase(fd);
+
+		if (it->second.members.empty())
+			_state.channels.erase(it++);
+		else
+			++it;
+	}
+
 	close(fd);
 
 	for (size_t i = 0; i < _pollFds.size(); ++i)
@@ -214,9 +312,42 @@ void Server::removeClient(int fd)
 	_state.clients.erase(fd);
 }
 
-void Server::sendToClient(int fd, const std::string &msg)
+//void Server::sendToClient(int fd, const std::string &msg)
+//{
+//	(void)send(fd, msg.c_str(), msg.size(), 0);
+//}
+
+void Server::enqueueToClient(int fd, const std::string &msg)
 {
-	(void)send(fd, msg.c_str(), msg.size(), 0);
+	Client *cl = _state.getClient(fd);
+	if (!cl)
+		return;
+
+	cl->outbuf += msg;
+}
+
+void Server::flushClient(int fd)
+{
+	Client *cl = _state.getClient(fd);
+	if (!cl)
+		return;
+
+	if (cl->outbuf.empty())
+		return;
+
+	ssize_t sent = send(fd, cl->outbuf.c_str(), cl->outbuf.size(), 0);
+	if (sent < 0)
+	{
+		if (errno == EAGAIN || errno == EWOULDBLOCK)
+			return;
+		removeClient(fd);
+		return;
+	}
+
+	if (sent == 0)
+		return;
+
+	cl->outbuf.erase(0, sent);
 }
 
 
@@ -273,9 +404,15 @@ void Server::processLine(Client &cl, const std::string &line)
 
 	if (line.compare(0, 7, "CAP LS ") == 0)
 	{
-		// zatím ignoruj nebo odpověz minimalisticky
+		//
 		return;
 	}
+	if (line.compare(0, 5, "PING ") == 0)
+		{
+			//sendToClient(cl.fd, "PONG " + line.substr(5) + "\r\n");
+			enqueueToClient(cl.fd, "PONG " + line.substr(5) + "\r\n");
+			return;
+		}
 }
 
 void Server::tryRegister(Client &cl)
@@ -294,8 +431,11 @@ void Server::tryRegister(Client &cl)
 
 	cl.registered = true;
 
-	sendToClient(cl.fd, ":ircserv 001 " + cl.nick +
+	//sendToClient(cl.fd, ":ircserv 001 " + cl.nick +
+	//	" :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
+	enqueueToClient(cl.fd, ":ircserv 001 " + cl.nick +
 		" :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
+
 }
 
 void Server::broadcastToChannel(Channel &ch, const std::string &msg)
@@ -303,7 +443,8 @@ void Server::broadcastToChannel(Channel &ch, const std::string &msg)
 	for (std::map<int, ChannelMember>::iterator it = ch.members.begin();
 		 it != ch.members.end(); ++it)
 	{
-		sendToClient(it->first, msg);
+		//sendToClient(it->first, msg);
+		enqueueToClient(it->first, msg);
 	}
 }
 
@@ -327,8 +468,10 @@ void Server::sendNamesReply(Client &cl, Channel &ch)
 		names += member->nick;
 	}
 
-	sendToClient(cl.fd, ":ircserv 353 " + cl.nick + " = " + ch.name + " :" + names + "\r\n");
-	sendToClient(cl.fd, ":ircserv 366 " + cl.nick + " " + ch.name + " :End of /NAMES list.\r\n");
+	//sendToClient(cl.fd, ":ircserv 353 " + cl.nick + " = " + ch.name + " :" + names + "\r\n");
+	//sendToClient(cl.fd, ":ircserv 366 " + cl.nick + " " + ch.name + " :End of /NAMES list.\r\n");
+	enqueueToClient(cl.fd, ":ircserv 353 " + cl.nick + " = " + ch.name + " :" + names + "\r\n");
+	enqueueToClient(cl.fd, ":ircserv 366 " + cl.nick + " " + ch.name + " :End of /NAMES list.\r\n");
 }
 
 void Server::handleJoin(Client &cl, const std::string &line)

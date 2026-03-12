@@ -17,6 +17,7 @@
 #include <sstream>
 
 #include "ServerState.hpp"
+#include "Framing.hpp"
 
 class Server
 {
@@ -41,7 +42,9 @@ class Server
 
 		void processLine(Client &cl, const std::string &line);
 		void tryRegister(Client &cl);
-		void sendToClient(int fd, const std::string &msg);
+		//void sendToClient(int fd, const std::string &msg);
+		void enqueueToClient(int fd, const std::string &msg);
+		void flushClient(int fd);
 
 		void handleJoin(Client &cl, const std::string &line);
 		void sendNamesReply(Client &cl, Channel &ch);
