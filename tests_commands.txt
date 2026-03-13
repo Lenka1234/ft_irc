@@ -5,3 +5,34 @@ c++ -Wall -Wextra -Werror -std=c++98 -Iinclude src/Framing.cpp test_framing.cpp 
 /*for testing state*/
 
 c++ -Wall -Wextra -Werror -std=c++98 -Iinclude src/ServerState.cpp tests/test_state.cpp -o test_state
+
+//check connections from server
+
+./server 6667 "mypassword"
+ss -lntp
+ss -lntp | grep
+
+//weechat commands
+
+/server del local
+/server add local 127.0.0.1/6667
+/set irc.server.local.tls off
+/set irc.server.local.password "mypassword"
+/connect local
+
+//getting raw errors
+
+/server raw
+/buffer list
+/buffer <number>
+
+nc -C 127.0.0.1 6667 (in another terminal to create new clients) 
+
+/nick azyabeth
+/quote USER azyabeth 0 * :Azyabeth Realname
+/join #test
+
+/part <channel>
+/part <channel> <message>
+/close (close channel buffer)
+/disconnet (leave server entirely)

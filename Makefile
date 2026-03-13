@@ -18,6 +18,7 @@ SRCS    := main.cpp \
            ServerState.cpp \
 		   Commands.cpp \
 		   Channel.cpp \
+		   IrcParser.cpp
 
 OBJS    := $(addprefix $(OBJDIR)/, $(SRCS:.cpp=.o))
 INC     := -I$(INCDIR)
