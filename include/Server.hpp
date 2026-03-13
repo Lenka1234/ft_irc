@@ -32,17 +32,12 @@ class Server
 
 		ServerState _state;
 
-	private:
+		void processLine(Client &cl, const std::string &line);
 		void acceptClient();
 		void handleClient(int fd);
 		void removeClient(int fd);
 
-		// pop 1 line without "\r\n", return true with success
-		bool popLine(std::string &buffer, std::string &line);
-
-		void processLine(Client &cl, const std::string &line);
 		void tryRegister(Client &cl);
-		//void sendToClient(int fd, const std::string &msg);
 		void enqueueToClient(int fd, const std::string &msg);
 		void flushClient(int fd);
 

@@ -15,7 +15,9 @@ OBJDIR  := objs
 SRCS    := main.cpp \
            Server.cpp \
            Framing.cpp \
-           ServerState.cpp
+           ServerState.cpp \
+		   Commands.cpp \
+		   Channel.cpp \
 
 OBJS    := $(addprefix $(OBJDIR)/, $(SRCS:.cpp=.o))
 INC     := -I$(INCDIR)
