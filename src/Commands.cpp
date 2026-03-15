@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/13 22:39:58 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/03/15 09:02:15 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -46,9 +46,20 @@ static std::string makeNumeric(const Client &cl, int code, const std::string &ta
     return oss.str();// return completed reply
 }
 
+/*PRIVMSG MESSAGE BUILDER
+When forwarding a message, clients expect the “prefix” :nick!user@host PRIVMSG target :text
+We keep "localhost"*/
+
+static std::string makePrivmsgWire(const Client &from, const std::string &target, const std::string &text)
+{
+    std::string prefix = ":" + from.nick + "!" + from.user + "@localhost"; //sender identity
+    return prefix + " PRIVMSG " + target + " :" + text + "\r\n";//full IRC message line.
+}
+
+
 void Server::processLine(Client &cl, const std::string &line)
 {
-    std::cout << "fd=" << cl.fd << " LINE: [" << line << "]\n"; // debug log
+    // std::cout << "fd=" << cl.fd << " LINE: [" << line << "]\n"; // debug log
 
     IrcCommand cmd = IrcParser::parse(line); // parse into cmd + params (trailing ':' supported)
     if (cmd.cmd.empty())
@@ -69,13 +80,6 @@ void Server::processLine(Client &cl, const std::string &line)
             enqueueToClient(cl.fd, "PONG :" + token + "\r\n"); //typical PONG format
         else
             enqueueToClient(cl.fd, "PONG\r\n");
-        return;
-    }
-
-    //if the client isn’t registered yet, only allow PASS/NICK/USER (+ PING/CAP handled above)
-    if (!cl.registered && cmd.cmd != "PASS" && cmd.cmd != "NICK" && cmd.cmd != "USER")
-    {
-        enqueueToClient(cl.fd, makeNumeric(cl, 451, ":You have not registered")); // ERR_NOTREGISTERED
         return;
     }
 
@@ -158,6 +162,17 @@ void Server::processLine(Client &cl, const std::string &line)
         return;
     }
 
+    //Registration Gate
+    // After this point, only registered clients can use commands like JOIN/PRIVMS
+    if (!cl.registered)
+    {
+        if (cmd.cmd != "PASS" && cmd.cmd != "NICK" && cmd.cmd != "USER")
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 451, ":You have not registered")); // ERR_NOTREGISTERED
+            return;
+        }
+    }
+
     // ---- JOIN ----
     if (cmd.cmd == "JOIN")
     {
@@ -170,6 +185,67 @@ void Server::processLine(Client &cl, const std::string &line)
         handleJoin(cl, "JOIN " + cmd.params[0]);
         return;
     }
+
+    //---- PRIVMSG ----
+     if (cmd.cmd == "PRIVMSG")
+    {
+        if (cmd.params.size() < 2) // PRIVMSG needs target + text
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 461, "PRIVMSG :Not enough parameters"));
+            return;
+        }
+
+        std::string target = cmd.params[0]; //first param is target (nick or #channel)
+        std::string text   = cmd.params[1]; //second param is message text
+
+        //build the message line
+        std::string wire = makePrivmsgWire(cl, target, text);
+        //channel message (target begins with '#')
+        if (!target.empty() && target[0] == '#')
+        {
+            Channel *ch = _state.getChannel(target);//look up the channel
+            if (!ch)
+            {
+                enqueueToClient(cl.fd, makeNumeric(cl, 403, target + " :No such channel"));
+                return;
+            }
+
+            //sender must be a member to talk in the channel
+            if (ch->members.find(cl.fd) == ch->members.end())
+            {
+                enqueueToClient(cl.fd, makeNumeric(cl, 404, target + " :Cannot send to channel"));
+                return;
+            }
+            //forward to every other channel member
+            for (std::map<int, ChannelMember>::iterator it = ch->members.begin();
+                 it != ch->members.end(); ++it)
+            {
+                int memberFd = it->first;//member socket fd
+
+                if (memberFd == cl.fd)//skip sender
+                    continue;
+
+                //skip if client object vanished
+                if (!_state.getClient(memberFd))
+                    continue;
+
+                enqueueToClient(memberFd, wire);//message to member
+            }
+            return;
+        }
+
+        //direct message to a nick
+        Client *dst = _state.findClientByNick(target); //find recipient by nick
+        if (!dst)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 401, target + " :No such nick/channel"));
+            return;
+        }
+
+        enqueueToClient(dst->fd, wire);//queue the DM to the recipient
+        return;
+    }
+
 }
 
 
@@ -300,24 +376,46 @@ void Server::processLine(Client &cl, const std::string &line)
  * @note Once Client::registered becomes true, the client is allowed to
  *       join channels and use other IRC commands.
  */
+
+
+//keeping debugs for now
 void Server::tryRegister(Client &cl)
 {
-	if (cl.registered)
-		return;
+    std::cout << "[tryRegister] fd=" << cl.fd
+              << " registered=" << cl.registered
+              << " pass_ok=" << cl.pass_ok
+              << " nick='" << cl.nick << "'"
+              << " user='" << cl.user << "'"
+              << "\n";
 
-	if (!cl.pass_ok)
-		return;
+    if (cl.registered)
+    {
+        std::cout << "[tryRegister] already registered -> return\n";
+        return;
+    }
 
-	if (cl.nick.empty())
-		return;
+    if (!cl.pass_ok)
+    {
+        std::cout << "[tryRegister] pass_ok is false -> return\n";
+        return;
+    }
 
-	if (cl.user.empty())
-		return;
+    if (cl.nick.empty())
+    {
+        std::cout << "[tryRegister] nick empty -> return\n";
+        return;
+    }
 
-	cl.registered = true;
+    if (cl.user.empty())
+    {
+        std::cout << "[tryRegister] user empty -> return\n";
+        return;
+    }
 
-	enqueueToClient(cl.fd, ":ircserv 001 " + cl.nick +
-		" :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
+    cl.registered = true;
+    std::cout << "[tryRegister] SUCCESS -> registered=true, sending 001\n";
 
+    enqueueToClient(cl.fd, ":ircserv 001 " + cl.nick +
+        " :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
 }
 

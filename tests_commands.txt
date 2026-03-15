@@ -12,6 +12,27 @@ c++ -Wall -Wextra -Werror -std=c++98 -Iinclude src/ServerState.cpp tests/test_st
 ss -lntp
 ss -lntp | grep
 
+//connect tester users
+
+//terminal A
+nc -C 127.0.0.1 6667
+PASS mypassword
+NICK a
+USER a 0 * :A
+
+//terminal B
+nc -C 127.0.0.1 6667
+PASS mypassword
+NICK b
+USER b 0 * :B
+
+//testing PRIVMSG
+PRIVMSG b :hello dm
+
+//Expected on B
+:a!a@localhost PRIVMSG b :hello dm
+
+
 //weechat commands
 
 /server del local

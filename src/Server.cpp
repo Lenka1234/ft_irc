@@ -282,8 +282,8 @@ void Server::acceptClient()
 
 		std::cout << "New client connected fd=" << client_fd << "\n";
 
-		const std::string hello = ":ircserv NOTICE * :connected\r\n";
-		(void)send(client_fd, hello.c_str(), hello.size(), 0);
+		// const std::string hello = ":ircserv NOTICE * :connected\r\n";
+		// (void)send(client_fd, hello.c_str(), hello.size(), 0);
 	}
 }
 
