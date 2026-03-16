@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Commands.cpp                                       :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
+/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/15 09:02:15 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/03/16 18:33:48 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -185,6 +185,27 @@ void Server::processLine(Client &cl, const std::string &line)
         handleJoin(cl, "JOIN " + cmd.params[0]);
         return;
     }
+
+	if (cmd.cmd == "NAMES")
+	{
+		    if (cmd.params.empty())
+        return;
+
+    std::string channelName = cmd.params[0];
+
+    std::map<std::string, Channel>::iterator it =
+        _state.channels.find(channelName);
+
+    if (it == _state.channels.end())
+    {
+        enqueueToClient(cl.fd,
+            ":ircserv 366 " + cl.nick + " " + channelName +
+            " :End of /NAMES list.\r\n");
+        return;
+    }
+
+    sendNamesReply(cl, it->second);
+	}
 
     //---- PRIVMSG ----
      if (cmd.cmd == "PRIVMSG")
