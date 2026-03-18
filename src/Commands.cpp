@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/15 09:02:15 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/03/18 09:02:42 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -22,6 +22,26 @@
 ** Example:
 **   :ircserv 461 azyabeth PASS :Not enough parameters\r\n
 */
+
+
+static std::string makePrefix(const Client &cl)
+{
+    return ":" + cl.nick + "!" + cl.user + "@localhost";
+}
+
+static bool isMember(Channel &ch, int fd)
+{
+    return ch.members.find(fd) != ch.members.end();
+}
+
+static bool isOp(Channel &ch, int fd)
+{
+    std::map<int, ChannelMember>::iterator it = ch.members.find(fd);
+    if (it == ch.members.end())
+        return false;
+    return it->second.is_operator;
+}
+
 static std::string makeNumeric(const Client &cl, int code, const std::string &tail)
 {
     std::ostringstream oss; //string builder
@@ -181,10 +201,251 @@ void Server::processLine(Client &cl, const std::string &line)
             enqueueToClient(cl.fd, makeNumeric(cl, 461, "JOIN :Not enough parameters"));
             return;
         }
+
         //"JOIN #chan"
-        handleJoin(cl, "JOIN " + cmd.params[0]);
+        std::string joinLine = "JOIN " + cmd.params[0];
+        if (cmd.params.size() >= 2)
+            joinLine += " " + cmd.params[1]; // pass key along if given
+        
+        handleJoin(cl, joinLine);
         return;
     }
+
+    // ---- TOPIC ----
+    if (cmd.cmd == "TOPIC")
+    {
+        if (cmd.params.size() < 1)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 461, "TOPIC :Not enough parameters"));
+            return;
+        }
+        
+        std::string chan = cmd.params[0];
+        Channel *ch = _state.getChannel(chan);
+        
+        if (!ch)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 403, chan + " :No such channel"));
+            return;
+        }
+
+        if (!isMember(*ch, cl.fd))
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 442, chan + " :You're not on that channel"));
+            return;
+        }
+
+        //topic: TOPIC #chan
+        if (cmd.params.size() == 1)
+        {
+            if (ch->topic.empty())
+                enqueueToClient(cl.fd, makeNumeric(cl, 331, chan + " :No topic is set"));
+            else
+                enqueueToClient(cl.fd, makeNumeric(cl, 332, chan + " :" + ch->topic));
+            return;
+        }
+
+        //set topic: TOPIC #chan :new topic
+        if (ch->topic_op_only && !isOp(*ch, cl.fd))
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 482, chan + " :You're not channel operator"));
+            return;
+        }
+
+        ch->topic = cmd.params[1];
+        std::string msg = makePrefix(cl) + " TOPIC " + chan + " :" + ch->topic + "\r\n";
+        broadcastToChannel(*ch, msg); // include sender (normal IRC behavior)
+        return;
+    }
+
+    //---- MODE ----
+    if (cmd.cmd == "MODE")
+    {
+        if (cmd.params.size() < 1)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 461, "MODE :Not enough parameters"));
+            return;
+        }
+        std::string chan = cmd.params[0];
+        Channel *ch = _state.getChannel(chan);
+        
+        if (!ch)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 403, chan + " :No such channel"));
+            return;
+        }
+
+        if (!isMember(*ch, cl.fd))
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 442, chan + " :You're not on that channel"));
+            return;
+        }
+
+        //MODE #chan
+        if (cmd.params.size() == 1)
+        {
+            std::string modes = "+";
+            if (ch->invite_only)     modes += "i";
+            if (ch->topic_op_only)   modes += "t";
+            if (ch->has_key)         modes += "k";
+            if (ch->user_limit >= 0) modes += "l";
+
+            std::ostringstream tail;
+            tail << chan << " " << modes;
+            if (ch->has_key) tail << " " << ch->key;
+            if (ch->user_limit >= 0) tail << " " << ch->user_limit;
+
+            enqueueToClient(cl.fd, makeNumeric(cl, 324, tail.str()));
+            return;
+        }
+
+        //set MODE #chan <modestring> [params...]
+        if (!isOp(*ch, cl.fd))
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 482, chan + " :You're not channel operator"));
+            return;
+        }
+
+        std::string modeStr = cmd.params[1];
+        if (modeStr.empty())
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 461, "MODE :Not enough parameters"));
+            return;
+        }
+
+        std::size_t argi = 2;// where mode parameters start
+        char sign = 0;
+        char outSign = 0; // sign in output string
+        std::string outModes; // modes applied
+        std::vector<std::string> outArgs; // params used
+
+        for (std::size_t i = 0; i < modeStr.size(); ++i)
+        {
+            char c = modeStr[i];
+
+            if (c == '+' || c == '-')
+            {
+                sign = c;
+                continue;
+            }
+
+            if (sign != '+' && sign != '-')
+            {
+                enqueueToClient(cl.fd, makeNumeric(cl, 472, std::string(1, c) + " :is unknown mode char to me"));
+                return;
+            }
+
+            if (outSign != sign)
+            {
+                outModes += sign;
+                outSign = sign;
+            }
+
+            if (c == 'i')
+            {
+                ch->invite_only = (sign == '+');
+                outModes += 'i';
+                continue;
+            }
+
+            if (c == 't')
+            {
+                ch->topic_op_only = (sign == '+');
+                outModes += 't';
+                continue;
+            }
+
+            if (c == 'k')
+            {
+                if (sign == '+')
+                {
+                    if (argi >= cmd.params.size())
+                    {
+                        enqueueToClient(cl.fd, makeNumeric(cl, 461, "MODE :Not enough parameters"));
+                        return;
+                    }
+                    ch->has_key = true;
+                    ch->key = cmd.params[argi];
+                    outModes += 'k';
+                    outArgs.push_back(cmd.params[argi]);
+                    ++argi;
+                }
+                else
+                {
+                    ch->has_key = false;
+                    ch->key.clear();
+                    outModes += 'k';
+                }
+                continue;
+            }
+
+            if (c == 'l')
+            {
+                if (sign == '+')
+                {
+                    if (argi >= cmd.params.size())
+                    {
+                        enqueueToClient(cl.fd, makeNumeric(cl, 461, "MODE :Not enough parameters"));
+                        return;
+                    }
+                    int lim = std::atoi(cmd.params[argi].c_str());
+                    if (lim <= 0)
+                    {
+                        enqueueToClient(cl.fd, makeNumeric(cl, 461, "MODE :Not enough parameters"));
+                        return;
+                    }
+                    ch->user_limit = lim;
+                    outModes += 'l';
+                    outArgs.push_back(cmd.params[argi]);
+                    ++argi;
+                }
+                else
+                {
+                    ch->user_limit = -1;
+                    outModes += 'l';
+                }
+                continue;
+            }
+
+            if (c == 'o')
+            {
+                if (argi >= cmd.params.size())
+                {
+                    enqueueToClient(cl.fd, makeNumeric(cl, 461, "MODE :Not enough parameters"));
+                    return;
+                }
+
+                std::string nick = cmd.params[argi];
+                Client *target = _state.findClientByNick(nick);
+                if (!target || !isMember(*ch, target->fd))
+                {
+                    enqueueToClient(cl.fd, makeNumeric(cl, 441, nick + " " + chan + " :They aren't on that channel"));
+                    return;
+                }
+
+                _state.setOperator(*ch, target->fd, (sign == '+'));
+                outModes += 'o';
+                outArgs.push_back(nick);
+                ++argi;
+                continue;
+            }
+
+            enqueueToClient(cl.fd, makeNumeric(cl, 472, std::string(1, c) + " :is unknown mode char to me"));
+            return;
+        }
+
+        if (outModes.empty() || outModes == "+" || outModes == "-")
+            return;
+
+        std::string msg = makePrefix(cl) + " MODE " + chan + " " + outModes;
+        for (std::size_t j = 0; j < outArgs.size(); ++j)
+        msg += " " + outArgs[j];
+        msg += "\r\n";
+
+        broadcastToChannel(*ch, msg);
+        return;
+    }
+
 
     //---- PRIVMSG ----
      if (cmd.cmd == "PRIVMSG")

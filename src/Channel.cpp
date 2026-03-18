@@ -39,7 +39,11 @@ void Server::handleJoin(Client &cl, const std::string &line)
 	if (line.size() <= 5)
 		return;
 
-	std::string channelName = line.substr(5);
+	//Parse: JOIN #chan [key]
+	std::istringstream iss(line.substr(5));
+	std::string	channelName;
+	std::string providedKey;
+	iss >> channelName >> providedKey;
 
 	if (channelName.empty())
 		return;
@@ -49,10 +53,42 @@ void Server::handleJoin(Client &cl, const std::string &line)
 
 	Channel &ch = _state.getOrCreateChannel(channelName);
 
+	// ---- +l user limit ----
+    if (ch.user_limit >= 0 && (int)ch.members.size() >= ch.user_limit)
+    {
+        enqueueToClient(cl.fd, ":ircserv 471 " + cl.nick + " " + ch.name +
+            " :Cannot join channel (+l)\r\n");
+        return;
+    }
+
+    // ---- +i invite-only ----
+    if (ch.invite_only && ch.invited.find(cl.nick) == ch.invited.end())
+    {
+        enqueueToClient(cl.fd, ":ircserv 473 " + cl.nick + " " + ch.name +
+            " :Cannot join channel (+i)\r\n");
+        return;
+    }
+
+    // ---- +k key ----
+    if (ch.has_key)
+    {
+        if (providedKey.empty() || providedKey != ch.key)
+        {
+            enqueueToClient(cl.fd, ":ircserv 475 " + cl.nick + " " + ch.name +
+                " :Cannot join channel (+k)\r\n");
+            return;
+        }
+    }
+
+
 	bool firstMember = ch.members.empty();
 
 	if (!_state.addMember(ch, cl.fd))
 		return;
+
+	//if they are invited, consume the invite once they successfully join
+	if (ch.invite_only)
+		ch.invited.erase(cl.nick);
 
 	if (firstMember)
 		_state.setOperator(ch, cl.fd, true);
