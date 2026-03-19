@@ -72,93 +72,28 @@ void Server::processLine(Client &cl, const std::string &line)
     // PING must work even before registration (clients use it to keep the connection alive)
     if (cmd.cmd == "PING")
     {
-        std::string token = "";
-        if (!cmd.params.empty())
-            token = cmd.params[0];
-
-        if (!token.empty())
-            enqueueToClient(cl.fd, "PONG :" + token + "\r\n"); //typical PONG format
-        else
-            enqueueToClient(cl.fd, "PONG\r\n");
+        pingCommand(cl, cmd);
         return;
     }
 
     // ---- PASS ----
     if (cmd.cmd == "PASS")
     {
-        if (cl.registered) // PASS after registration is not allowed
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 462, ":You may not reregister"));
-            return;
-        }
-
-        if (cmd.params.size() < 1) // PASS needs one parameter
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 461, "PASS :Not enough parameters"));
-            return;
-        }
-
-        if (cmd.params[0] != _password) // wrong password
-        {
-            cl.pass_ok = false;
-            enqueueToClient(cl.fd, makeNumeric(cl, 464, ":Password incorrect"));
-            return;
-        }
-
-        cl.pass_ok = true;
-		tryRegister(cl);
+        passCommand(cl, cmd);
         return;
     }
 
     // ---- NICK ----
     if (cmd.cmd == "NICK")
     {
-        if (cmd.params.size() < 1)
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 431, ":No nickname given"));
-            return;
-        }
-
-        std::string newNick = cmd.params[0]; // requested nickname
-
-        if (newNick.empty())//empty string is not a valid nick
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 431, ":No nickname given"));
-            return;
-        }
-
-        Client *other = _state.findClientByNick(newNick); //look up in current connected clients
-        if (other && other->fd != cl.fd)//if someone else has that nick
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 433, newNick + " :Nickname is already in use"));
-            return;
-        }
-
-        cl.nick = newNick;
-        tryRegister(cl); //if PASS + USER already done, this will register and send 001
+        nickCommand(cl, cmd);
         return;
     }
 
     // ---- USER ----
     if (cmd.cmd == "USER")
     {
-        if (cl.registered)// USER after registration is not allowed
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 462, ":You may not reregister"));
-            return;
-        }
-
-        // USER <username> <mode> <unused> :<realname>
-        // With IrcParser: params[0]=username, [1]=mode, [2]=unused, [3]=realname (trailing)
-        if (cmd.params.size() < 4)
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 461, "USER :Not enough parameters"));
-            return;
-        }
-
-        cl.user = cmd.params[0];//store username
-        cl.realname = cmd.params[3];// store realname
-        tryRegister(cl);//if PASS + NICK already done, this will register and send 001
+        userCommand(cl, cmd);
         return;
     }
 
@@ -176,97 +111,22 @@ void Server::processLine(Client &cl, const std::string &line)
     // ---- JOIN ----
     if (cmd.cmd == "JOIN")
     {
-        if (cmd.params.size() < 1)
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 461, "JOIN :Not enough parameters"));
-            return;
-        }
-        //"JOIN #chan"
-        handleJoin(cl, "JOIN " + cmd.params[0]);
+        joinCommand(cl, cmd);
         return;
     }
 
 	if (cmd.cmd == "NAMES")
 	{
-		    if (cmd.params.empty())
-        return;
-
-    std::string channelName = cmd.params[0];
-
-    std::map<std::string, Channel>::iterator it =
-        _state.channels.find(channelName);
-
-    if (it == _state.channels.end())
-    {
-        enqueueToClient(cl.fd,
-            ":ircserv 366 " + cl.nick + " " + channelName +
-            " :End of /NAMES list.\r\n");
+        namesCommand(cl, cmd);
         return;
     }
 
-    sendNamesReply(cl, it->second);
-	}
-
-    //---- PRIVMSG ----
+        //---- PRIVMSG ----
      if (cmd.cmd == "PRIVMSG")
     {
-        if (cmd.params.size() < 2) // PRIVMSG needs target + text
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 461, "PRIVMSG :Not enough parameters"));
-            return;
-        }
-
-        std::string target = cmd.params[0]; //first param is target (nick or #channel)
-        std::string text   = cmd.params[1]; //second param is message text
-
-        //build the message line
-        std::string wire = makePrivmsgWire(cl, target, text);
-        //channel message (target begins with '#')
-        if (!target.empty() && target[0] == '#')
-        {
-            Channel *ch = _state.getChannel(target);//look up the channel
-            if (!ch)
-            {
-                enqueueToClient(cl.fd, makeNumeric(cl, 403, target + " :No such channel"));
-                return;
-            }
-
-            //sender must be a member to talk in the channel
-            if (ch->members.find(cl.fd) == ch->members.end())
-            {
-                enqueueToClient(cl.fd, makeNumeric(cl, 404, target + " :Cannot send to channel"));
-                return;
-            }
-            //forward to every other channel member
-            for (std::map<int, ChannelMember>::iterator it = ch->members.begin();
-                 it != ch->members.end(); ++it)
-            {
-                int memberFd = it->first;//member socket fd
-
-                if (memberFd == cl.fd)//skip sender
-                    continue;
-
-                //skip if client object vanished
-                if (!_state.getClient(memberFd))
-                    continue;
-
-                enqueueToClient(memberFd, wire);//message to member
-            }
-            return;
-        }
-
-        //direct message to a nick
-        Client *dst = _state.findClientByNick(target); //find recipient by nick
-        if (!dst)
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 401, target + " :No such nick/channel"));
-            return;
-        }
-
-        enqueueToClient(dst->fd, wire);//queue the DM to the recipient
+        privmsgCommand(cl, cmd);
         return;
     }
-
 }
 
 
@@ -439,4 +299,183 @@ void Server::tryRegister(Client &cl)
     enqueueToClient(cl.fd, ":ircserv 001 " + cl.nick +
         " :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
 }
+
+void Server::pingCommand(Client &cl, const IrcCommand &cmd)
+{
+         std::string token = "";
+        if (!cmd.params.empty())
+            token = cmd.params[0];
+
+        if (!token.empty())
+            enqueueToClient(cl.fd, "PONG :" + token + "\r\n"); //typical PONG format
+        else
+            enqueueToClient(cl.fd, "PONG\r\n");
+        return;
+}
+
+void Server::passCommand(Client &cl, const IrcCommand &cmd)
+{
+    if (cl.registered) // PASS after registration is not allowed
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 462, ":You may not reregister"));
+        return;
+    }
+
+    if (cmd.params.size() < 1) // PASS needs one parameter
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 461, "PASS :Not enough parameters"));
+        return;
+    }
+
+    if (cmd.params[0] != _password) // wrong password
+    {
+        cl.pass_ok = false;
+        enqueueToClient(cl.fd, makeNumeric(cl, 464, ":Password incorrect"));
+        return;
+    }
+
+    cl.pass_ok = true;
+	tryRegister(cl);
+    return;
+}
+
+void Server::nickCommand(Client &cl, const IrcCommand &cmd)
+{
+    if (cmd.params.size() < 1)
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 431, ":No nickname given"));
+        return;
+    }
+
+    std::string newNick = cmd.params[0]; // requested nickname
+
+    if (newNick.empty())//empty string is not a valid nick
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 431, ":No nickname given"));
+        return;
+    }
+
+    Client *other = _state.findClientByNick(newNick); //look up in current connected clients
+    if (other && other->fd != cl.fd)//if someone else has that nick
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 433, newNick + " :Nickname is already in use"));
+        return;
+    }
+
+    cl.nick = newNick;
+    tryRegister(cl); //if PASS + USER already done, this will register and send 001
+    return;
+}
+void Server::userCommand(Client &cl, const IrcCommand &cmd)
+{
+    if (cl.registered)// USER after registration is not allowed
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 462, ":You may not reregister"));
+            return;
+        }
+
+        // USER <username> <mode> <unused> :<realname>
+        // With IrcParser: params[0]=username, [1]=mode, [2]=unused, [3]=realname (trailing)
+        if (cmd.params.size() < 4)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 461, "USER :Not enough parameters"));
+            return;
+        }
+
+        cl.user = cmd.params[0];//store username
+        cl.realname = cmd.params[3];// store realname
+        tryRegister(cl);//if PASS + NICK already done, this will register and send 001
+        return;
+}
+
+void Server::joinCommand(Client &cl, const IrcCommand &cmd)
+{
+        if (cmd.params.size() < 1)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 461, "JOIN :Not enough parameters"));
+            return;
+        }
+        //"JOIN #chan"
+        handleJoin(cl, "JOIN " + cmd.params[0]);
+        return;
+}
+
+void Server::namesCommand(Client &cl, const IrcCommand &cmd)
+{
+    if (cmd.params.empty())
+        return;
+
+    std::string channelName = cmd.params[0];
+
+    std::map<std::string, Channel>::iterator it =
+    _state.channels.find(channelName);
+
+    if (it == _state.channels.end())
+    {
+        enqueueToClient(cl.fd,
+            ":ircserv 366 " + cl.nick + " " + channelName +
+            " :End of /NAMES list.\r\n");
+        return;
+    }
+    sendNamesReply(cl, it->second);
+}
+
+void Server::privmsgCommand(Client &cl, const IrcCommand &cmd)
+ {
+        if (cmd.params.size() < 2) // PRIVMSG needs target + text
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 461, "PRIVMSG :Not enough parameters"));
+            return;
+        }
+
+        std::string target = cmd.params[0]; //first param is target (nick or #channel)
+        std::string text   = cmd.params[1]; //second param is message text
+
+        //build the message line
+        std::string wire = makePrivmsgWire(cl, target, text);
+        //channel message (target begins with '#')
+        if (!target.empty() && target[0] == '#')
+        {
+            Channel *ch = _state.getChannel(target);//look up the channel
+            if (!ch)
+            {
+                enqueueToClient(cl.fd, makeNumeric(cl, 403, target + " :No such channel"));
+                return;
+            }
+
+            //sender must be a member to talk in the channel
+            if (ch->members.find(cl.fd) == ch->members.end())
+            {
+                enqueueToClient(cl.fd, makeNumeric(cl, 404, target + " :Cannot send to channel"));
+                return;
+            }
+            //forward to every other channel member
+            for (std::map<int, ChannelMember>::iterator it = ch->members.begin();
+                 it != ch->members.end(); ++it)
+            {
+                int memberFd = it->first;//member socket fd
+
+                if (memberFd == cl.fd)//skip sender
+                    continue;
+
+                //skip if client object vanished
+                if (!_state.getClient(memberFd))
+                    continue;
+
+                enqueueToClient(memberFd, wire);//message to member
+            }
+            return;
+        }
+
+        //direct message to a nick
+        Client *dst = _state.findClientByNick(target); //find recipient by nick
+        if (!dst)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 401, target + " :No such nick/channel"));
+            return;
+        }
+
+        enqueueToClient(dst->fd, wire);//queue the DM to the recipient
+        return;
+    }
 

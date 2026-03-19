@@ -18,6 +18,7 @@
 
 #include "ServerState.hpp"
 #include "Framing.hpp"
+#include "IrcParser.hpp"
 
 class Server
 {
@@ -44,6 +45,16 @@ class Server
 		void handleJoin(Client &cl, const std::string &line);
 		void sendNamesReply(Client &cl, Channel &ch);
 		void broadcastToChannel(Channel &ch, const std::string &msg);
+
+		void pingCommand(Client &cl, const IrcCommand &cmd);
+		void passCommand(Client &cl, const IrcCommand &cmd);
+		void nickCommand(Client &cl, const IrcCommand &cmd);
+		void userCommand(Client &cl, const IrcCommand &cmd);
+		void joinCommand(Client &cl, const IrcCommand &cmd);
+		void namesCommand(Client &cl, const IrcCommand &cmd);
+		void privmsgCommand(Client &cl, const IrcCommand &cmd);
+
+
 
 	public:
 		Server(int port, const std::string &password);
