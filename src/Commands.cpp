@@ -1,15 +1,3 @@
-/* ************************************************************************** */
-/*                                                                            */
-/*                                                        :::      ::::::::   */
-/*   Commands.cpp                                       :+:      :+:    :+:   */
-/*                                                    +:+ +:+         +:+     */
-/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
-/*                                                +#+#+#+#+#+   +#+           */
-/*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/16 18:33:48 by lhusarov         ###   ########.fr       */
-/*                                                                            */
-/* ************************************************************************** */
-
 #include "../include/Server.hpp"
 #include "../include/IrcParser.hpp"
 
@@ -22,6 +10,26 @@
 ** Example:
 **   :ircserv 461 azyabeth PASS :Not enough parameters\r\n
 */
+
+
+static std::string makePrefix(const Client &cl)
+{
+    return ":" + cl.nick + "!" + cl.user + "@localhost";
+}
+
+static bool isMember(Channel &ch, int fd)
+{
+    return ch.members.find(fd) != ch.members.end();
+}
+
+static bool isOp(Channel &ch, int fd)
+{
+    std::map<int, ChannelMember>::iterator it = ch.members.find(fd);
+    if (it == ch.members.end())
+        return false;
+    return it->second.is_operator;
+}
+
 static std::string makeNumeric(const Client &cl, int code, const std::string &tail)
 {
     std::ostringstream oss; //string builder

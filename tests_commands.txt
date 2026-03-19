@@ -29,6 +29,21 @@ USER b 0 * :B
 //testing PRIVMSG
 PRIVMSG b :hello dm
 
+//testing JOIN
+JOIN #t (should be seen by everyone)
+
+//testing TOPIC
+TOPIC #t (error no topic is set)
+TOPIC #t :hello from a (everyone receive)
+
+if non-op write TOPIC #t, should see :ircserv 332 b #t :hello from a
+
+//testing MODE
+MODE #t +t (restrict topic to ops)
+
+TOPIC #t :b tries to change
+(expected) :ircserv 482 b #t :You're not channel operator
+
 //Expected on B
 :a!a@localhost PRIVMSG b :hello dm
 
