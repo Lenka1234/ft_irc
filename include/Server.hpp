@@ -52,6 +52,8 @@ class Server
 		void nickCommand(Client &cl, const IrcCommand &cmd);
 		void userCommand(Client &cl, const IrcCommand &cmd);
 		void joinCommand(Client &cl, const IrcCommand &cmd);
+		void handleTopic(Client &cl, const IrcCommand &cmd);
+		void handleMode(Client &cl, IrcCommand &cmd);
 		void namesCommand(Client &cl, const IrcCommand &cmd);
 		void privmsgCommand(Client &cl, const IrcCommand &cmd);
 
