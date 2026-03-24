@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Channel.hpp                                        :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
+/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:44:06 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/18 08:15:43 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/03/24 10:52:06 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -53,24 +53,6 @@ struct Channel// One IRC channel.
         : name(n), invite_only(false), topic_op_only(false), has_key(false), user_limit(-1)
     {
     }
-};
-
-struct ModeContext
-{
-    std::size_t argi;
-    char sign;
-    char outSign;
-    std::string outModes;
-    std::vector<std::string> outArgs;
-
-    ModeContext() : argi(2), sign(0), outSign(0) {}
-};
-
-enum ModeStepResult
-{
-    MODE_ERROR,
-    MODE_CONTINUE,
-    MODE_APPLY
 };
 
 #endif
