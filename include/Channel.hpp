@@ -49,10 +49,28 @@ struct Channel// One IRC channel.
     }
 
     // Constructor with name.
-    Channel(const std::string& n) 
+    Channel(const std::string& n)
         : name(n), invite_only(false), topic_op_only(false), has_key(false), user_limit(-1)
     {
     }
+};
+
+struct ModeContext
+{
+    std::size_t argi;
+    char sign;
+    char outSign;
+    std::string outModes;
+    std::vector<std::string> outArgs;
+
+    ModeContext() : argi(2), sign(0), outSign(0) {}
+};
+
+enum ModeStepResult
+{
+    MODE_ERROR,
+    MODE_CONTINUE,
+    MODE_APPLY
 };
 
 #endif

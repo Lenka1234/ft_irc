@@ -34,6 +34,31 @@ class Server
 
 		ServerState _state;
 
+		struct ModeContext
+    {
+        std::size_t argi;
+        char sign;
+        char outSign;
+        std::string outModes;
+        std::vector<std::string> outArgs;
+
+        ModeContext() : argi(2), sign(0), outSign(0) {}
+    };
+
+    enum ModeStepResult
+    {
+        MODE_ERROR,
+        MODE_CONTINUE,
+        MODE_APPLY
+    };
+
+    ModeStepResult handleModeSign(
+        Client &cl,
+        char c,
+        ModeContext &ctx
+    );
+
+
 		void processLine(Client &cl, const std::string &line);
 		void acceptClient();
 		void handleClient(int fd);
@@ -53,9 +78,25 @@ class Server
 		void userCommand(Client &cl, const IrcCommand &cmd);
 		void joinCommand(Client &cl, const IrcCommand &cmd);
 		void handleTopic(Client &cl, const IrcCommand &cmd);
-		void handleMode(Client &cl, IrcCommand &cmd);
+		void handleMode(Client &cl, const IrcCommand &cmd);
 		void namesCommand(Client &cl, const IrcCommand &cmd);
 		void privmsgCommand(Client &cl, const IrcCommand &cmd);
+		void partCommand(Client &cl, const IrcCommand &cmd);
+
+		Channel *findChannelOrReply(Client &cl, const std::string &chan);
+		bool requireMember(Client &cl, Channel &ch);
+		bool requireOperator(Client &cl, Channel &ch);
+
+		bool applyModeChar(Client &cl, Channel &ch, const IrcCommand &cmd,
+    		const std::string &chan, char c, ModeContext &ctx);
+		bool applyInviteOnlyMode(Channel &ch, ModeContext &ctx);
+		bool applyTopicMode(Channel &ch, ModeContext &ctx);
+		bool applyKeyMode(Client &cl, Channel &ch,
+				const IrcCommand &cmd, ModeContext &ctx);
+		bool applyLimitMode(Client &cl, Channel &ch,
+        	const IrcCommand &cmd, ModeContext &ctx);
+		bool applyOperatorMode(Client &cl, Channel &ch,
+    		const IrcCommand &cmd, const std::string &chan, ModeContext &ctx);
 
 
 

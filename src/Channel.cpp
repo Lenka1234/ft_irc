@@ -80,7 +80,6 @@ void Server::handleJoin(Client &cl, const std::string &line)
         }
     }
 
-
 	bool firstMember = ch.members.empty();
 
 	if (!_state.addMember(ch, cl.fd))
