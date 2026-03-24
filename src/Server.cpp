@@ -11,6 +11,30 @@ Server::~Server()
 		close(_server_fd);
 }
 
+/**
+ * @brief Create and prepare the listening socket of the IRC server.
+ *
+ * This function performs the full socket setup needed before entering
+ * the main poll() loop:
+ * - creates a TCP socket with socket()
+ * - enables SO_REUSEADDR so the port can be reused after restart
+ * - switches the socket to non-blocking mode with fcntl()
+ * - fills the server address structure
+ * - binds the socket to INADDR_ANY and the configured port
+ * - starts listening for incoming client connections
+ *
+ * After the listening socket is ready, it is inserted into _pollFds
+ * as the first pollfd entry. This allows the main event loop to watch
+ * the server socket for POLLIN events, which indicate that a new client
+ * connection is waiting to be accepted.
+ *
+ * If any system call fails, the function prints an error message and
+ * terminates the program.
+ *
+ * @note The listening socket is stored in _server_fd.
+ * @note The socket is non-blocking, so accept() can be safely used
+ *       inside the poll-driven event loop.
+ */
 void Server::initSocket()
 {
 	_server_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -61,10 +85,35 @@ void Server::initSocket()
 	std::cout << "Server listening on port " << _port << std::endl;
 }
 
+/**
+ * @brief Main event loop of the IRC server.
+ *
+ * Uses poll() to monitor:
+ * - readable sockets (POLLIN) for incoming data
+ * - writable sockets (POLLOUT) when a client has pending output
+ *
+ * The loop accepts new clients, reads commands, and flushes
+ * queued messages when sockets become writable.
+ */
 void Server::start()
 {
 	while (true)
 	{
+		_pollFds[0].events = POLLIN;
+		_pollFds[0].revents = 0;
+
+		for (size_t i = 1; i < _pollFds.size(); ++i)
+		{
+			int fd = _pollFds[i].fd;
+			Client *cl = _state.getClient(fd);
+
+			_pollFds[i].events = POLLIN;
+			_pollFds[i].revents = 0;
+
+			if (cl && !cl->outbuf.empty())
+				_pollFds[i].events |= POLLOUT;
+		}
+
 		int ret = poll(&_pollFds[0], _pollFds.size(), -1);
 		if (ret < 0)
 		{
@@ -88,27 +137,52 @@ void Server::start()
 				continue;
 			}
 
+			bool removed = false;
+
 			if (_pollFds[i].revents & POLLIN)
 			{
 				handleClient(fd);
-				if (i < _pollFds.size() && _pollFds[i].fd != fd)
+				if (i >= _pollFds.size() || _pollFds[i].fd != fd)
+				{
+					--i;
+					removed = true;
+				}
+			}
+
+			if (!removed && (_pollFds[i].revents & POLLOUT))
+			{
+				flushClient(fd);
+				if (i >= _pollFds.size() || _pollFds[i].fd != fd)
 					--i;
 			}
 		}
 	}
 }
 
-bool Server::popLine(std::string &buffer, std::string &line)
-{
-	std::string::size_type pos = buffer.find("\r\n");
-	if (pos == std::string::npos)
-		return false;
-
-	line = buffer.substr(0, pos);
-	buffer.erase(0, pos + 2);
-	return true;
-}
-
+/**
+ * @brief Read incoming data from one client socket and process complete IRC lines.
+ *
+ * This function is called when poll() reports that a client socket is readable
+ * (POLLIN). It performs one non-blocking recv() call, appends the received bytes
+ * to the client's input buffer, and then asks the Framing helper to extract all
+ * complete IRC messages terminated by "\r\n".
+ *
+ * The extracted lines are passed one by one to processLine(), which handles the
+ * actual IRC command logic (such as PASS, NICK, USER, JOIN, PING, etc.).
+ *
+ * Behavior by recv() result:
+ * - n > 0: new data was received and appended to the client's inbuf
+ * - n == 0: the client closed the connection cleanly, so the client is removed
+ * - n < 0: on EAGAIN/EWOULDBLOCK nothing is done; on other errors the client
+ *   is removed
+ *
+ * @param fd File descriptor of the client socket that became readable.
+ *
+ * @note This function does not parse partial IRC commands directly. Partial
+ *       data remains stored in Client::inbuf until Framing::extractLines()
+ *       finds a full "\r\n"-terminated line.
+ * @note The function assumes the socket is in non-blocking mode.
+ */
 void Server::handleClient(int fd)
 {
 	std::map<int, Client>::iterator it = _state.clients.find(fd);
@@ -141,25 +215,40 @@ void Server::handleClient(int fd)
 	}
 
 	cl.inbuf.append(buf, n);
+	std::vector<std::string> lines = Framing::extractLines(cl.inbuf);
 
-	std::string line;
-	while (popLine(cl.inbuf, line))
-	{
-		//std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
-
-		//std::string echo = line + "\r\n";
-		//(void)send(fd, echo.c_str(), echo.size(), 0);
-
-		// later instead of echo _dispatcher.dispatch(cl, line);
-		//while (popLine(cl.inbuf, line))
-		processLine(cl, line);
-{
-			//std::cout << "fd=" << fd << " LINE: [" << line << "]\n";
-	// _dispatcher.dispatch(cl, line);
-}
-	}
+	for (size_t i = 0; i < lines.size(); ++i)
+		{
+			processLine(cl, lines[i]);
+		}
 }
 
+/**
+ * @brief Accept all pending incoming client connections.
+ *
+ * This function is called when poll() reports that the server listening
+ * socket is readable (POLLIN). A readable listening socket means that
+ * at least one new client connection is waiting to be accepted.
+ *
+ * The function repeatedly calls accept() in a loop until no more pending
+ * connections are available. Because the listening socket is non-blocking,
+ * accept() will return EAGAIN or EWOULDBLOCK when the queue of pending
+ * connections becomes empty.
+ *
+ * For each accepted client:
+ * - the client socket is switched to non-blocking mode
+ * - a new pollfd entry is added to _pollFds so poll() can monitor it
+ * - a Client object is created and stored in ServerState::clients
+ * - a simple welcome NOTICE is sent to confirm the connection
+ *
+ * @note Each client is identified by its socket file descriptor (fd),
+ *       which is used as the key in the clients map.
+ * @note The socket is configured as non-blocking so that recv() and send()
+ *       can be safely used inside the poll-driven event loop.
+ * @warning The initial greeting is currently sent directly with send().
+ *          Later versions may enqueue this message in the client's outbuf
+ *          to fully integrate with the write queue mechanism.
+ */
 void Server::acceptClient()
 {
 	while (true)
@@ -193,13 +282,51 @@ void Server::acceptClient()
 
 		std::cout << "New client connected fd=" << client_fd << "\n";
 
-		const std::string hello = ":ircserv NOTICE * :connected\r\n";
-		(void)send(client_fd, hello.c_str(), hello.size(), 0);
+		// const std::string hello = ":ircserv NOTICE * :connected\r\n";
+		// (void)send(client_fd, hello.c_str(), hello.size(), 0);
 	}
 }
 
+/**
+ * @brief Disconnect a client and clean up all server state related to it.
+ *
+ * This function is called whenever a client disconnects voluntarily,
+ * encounters a socket error, or must be removed by the server.
+ *
+ * The cleanup process includes:
+ * - removing the client from all channels where it is a member
+ * - deleting channels that become empty after the client leaves
+ * - closing the client socket
+ * - removing the socket from the poll() monitoring list
+ * - removing the Client object from ServerState::clients
+ *
+ * Channel membership is stored using the client's file descriptor as
+ * the key, so the function iterates over all channels and removes that
+ * descriptor from each membership map.
+ *
+ * If a channel becomes empty after removing the client, the channel
+ * itself is erased from the server's channel list.
+ *
+ * @param fd File descriptor of the client to disconnect.
+ *
+ * @note The function must carefully manage iterators when removing
+ *       channels during iteration to avoid invalidating the loop.
+ * @note After this function returns, the client is fully removed from
+ *       the server and will no longer appear in poll() or channel lists.
+ */
 void Server::removeClient(int fd)
 {
+	for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
+		 it != _state.channels.end(); )
+	{
+		it->second.members.erase(fd);
+
+		if (it->second.members.empty())
+			_state.channels.erase(it++);
+		else
+			++it;
+	}
+
 	close(fd);
 
 	for (size_t i = 0; i < _pollFds.size(); ++i)
@@ -214,151 +341,60 @@ void Server::removeClient(int fd)
 	_state.clients.erase(fd);
 }
 
-void Server::sendToClient(int fd, const std::string &msg)
+/**
+ * @brief Queue a message for a client without sending immediately.
+ *
+ * Appends the message to the client's output buffer. The data will
+ * be sent later when poll() reports the socket as writable (POLLOUT).
+ *
+ * @param fd   File descriptor of the client socket.
+ * @param msg  IRC message to send (must already include "\r\n").
+ */
+void Server::enqueueToClient(int fd, const std::string &msg)
 {
-	(void)send(fd, msg.c_str(), msg.size(), 0);
+	Client *cl = _state.getClient(fd);
+	if (!cl)
+		return;
+
+	cl->outbuf += msg;
 }
 
-
-void Server::processLine(Client &cl, const std::string &line)
+/**
+ * @brief Try to send pending data from a client's output buffer.
+ *
+ * Uses non-blocking send(). Only the portion that the kernel accepts
+ * is removed from the buffer. If the socket is not ready (EAGAIN /
+ * EWOULDBLOCK), the function returns and poll() will retry later.
+ *
+ * @param fd  Client socket file descriptor.
+ */
+void Server::flushClient(int fd)
 {
-	std::cout << "fd=" << cl.fd << " LINE: [" << line << "]\n";
-
-	if (line.compare(0, 5, "PASS ") == 0)
-	{
-		std::string pass = line.substr(5);
-		if (pass == _password)
-			cl.pass_ok = true;
+	Client *cl = _state.getClient(fd);
+	if (!cl)
 		return;
-	}
 
-	if (line.compare(0, 5, "NICK ") == 0)
-	{
-		cl.nick = line.substr(5);
-		tryRegister(cl);
+	if (cl->outbuf.empty())
 		return;
-	}
 
-	if (line.compare(0, 5, "USER ") == 0)
+	ssize_t sent = send(fd, cl->outbuf.c_str(), cl->outbuf.size(), 0);
+	if (sent < 0)
 	{
-		// USER <username> 0 * :<realname>
-		std::istringstream iss(line);
-		std::string cmd;
-		std::string username;
-		std::string mode;
-		std::string unused;
-
-		iss >> cmd >> username >> mode >> unused;
-		cl.user = username;
-
-		std::string rest;
-		std::getline(iss, rest);
-
-		if (!rest.empty() && rest[0] == ' ')
-			rest.erase(0, 1);
-		if (!rest.empty() && rest[0] == ':')
-			rest.erase(0, 1);
-
-		cl.realname = rest;
-
-		tryRegister(cl);
-		return;
-	}
-
-	if (line.compare(0, 5, "JOIN ") == 0)
-		{
-			handleJoin(cl, line);
+		if (errno == EAGAIN || errno == EWOULDBLOCK)
 			return;
-		}
-
-	if (line.compare(0, 7, "CAP LS ") == 0)
-	{
-		// zatím ignoruj nebo odpověz minimalisticky
+		std::cerr << "send error fd=" << fd << ": " << strerror(errno) << "\n";
+		removeClient(fd);
 		return;
 	}
+
+	if (sent == 0)
+		return;
+
+	cl->outbuf.erase(0, sent);
 }
 
-void Server::tryRegister(Client &cl)
-{
-	if (cl.registered)
-		return;
 
-	if (!cl.pass_ok)
-		return;
 
-	if (cl.nick.empty())
-		return;
 
-	if (cl.user.empty())
-		return;
 
-	cl.registered = true;
 
-	sendToClient(cl.fd, ":ircserv 001 " + cl.nick +
-		" :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
-}
-
-void Server::broadcastToChannel(Channel &ch, const std::string &msg)
-{
-	for (std::map<int, ChannelMember>::iterator it = ch.members.begin();
-		 it != ch.members.end(); ++it)
-	{
-		sendToClient(it->first, msg);
-	}
-}
-
-void Server::sendNamesReply(Client &cl, Channel &ch)
-{
-	std::string names;
-
-	for (std::map<int, ChannelMember>::iterator it = ch.members.begin();
-		 it != ch.members.end(); ++it)
-	{
-		Client *member = _state.getClient(it->first);
-		if (!member)
-			continue;
-
-		if (!names.empty())
-			names += " ";
-
-		if (it->second.is_operator)
-			names += "@";
-
-		names += member->nick;
-	}
-
-	sendToClient(cl.fd, ":ircserv 353 " + cl.nick + " = " + ch.name + " :" + names + "\r\n");
-	sendToClient(cl.fd, ":ircserv 366 " + cl.nick + " " + ch.name + " :End of /NAMES list.\r\n");
-}
-
-void Server::handleJoin(Client &cl, const std::string &line)
-{
-	if (!cl.registered)
-		return;
-
-	if (line.size() <= 5)
-		return;
-
-	std::string channelName = line.substr(5);
-
-	if (channelName.empty())
-		return;
-
-	if (channelName[0] != '#')
-		return;
-
-	Channel &ch = _state.getOrCreateChannel(channelName);
-
-	bool firstMember = ch.members.empty();
-
-	if (!_state.addMember(ch, cl.fd))
-		return;
-
-	if (firstMember)
-		_state.setOperator(ch, cl.fd, true);
-
-	std::string joinMsg = ":" + cl.nick + "!" + cl.user + "@localhost JOIN " + ch.name + "\r\n";
-
-	broadcastToChannel(ch, joinMsg);
-	sendNamesReply(cl, ch);
-}

@@ -1,4 +1,4 @@
-NAME    := server
+NAME    := ircserv
 
 CC      := c++
 CFLAGS  := -Wall -Wextra -Werror -std=c++98
@@ -15,7 +15,10 @@ OBJDIR  := objs
 SRCS    := main.cpp \
            Server.cpp \
            Framing.cpp \
-           ServerState.cpp
+           ServerState.cpp \
+		   Commands.cpp \
+		   Channel.cpp \
+		   IrcParser.cpp
 
 OBJS    := $(addprefix $(OBJDIR)/, $(SRCS:.cpp=.o))
 INC     := -I$(INCDIR)
