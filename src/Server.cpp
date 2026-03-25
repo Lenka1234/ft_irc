@@ -392,6 +392,83 @@ void Server::flushClient(int fd)
 
 	cl->outbuf.erase(0, sent);
 }
+/**
+ * @brief Handle IRC CAP (capability negotiation) commands.
+ *
+ * Processes capability negotiation subcommands sent by IRC clients,
+ * typically at connection startup. Supports a minimal subset of the
+ * IRCv3 capability negotiation protocol, currently focused on the
+ * "echo-message" capability.
+ *
+ * Supported subcommands:
+ *
+ *  - CAP LS
+ *      Client requests the list of supported capabilities.
+ *      The server replies with the available capability list
+ *      (currently: "echo-message") and marks the client as
+ *      being in capability negotiation mode.
+ *
+ *  - CAP REQ :echo-message
+ *      Client requests to enable the "echo-message" capability.
+ *      If supported, the server enables it for the client and
+ *      replies with CAP ACK.
+ *
+ *  - CAP END
+ *      Client signals the end of capability negotiation.
+ *      The server clears the negotiation flag and attempts
+ *      registration (tryRegister()) if all required fields
+ *      (PASS, NICK, USER) are already set.
+ *
+ * This mechanism allows the server to adapt behavior depending
+ * on client-supported features. For example, when "echo-message"
+ * is enabled, the server sends private messages back to the sender
+ * so the client can display its own outgoing messages consistently.
+ *
+ * @param cl   Reference to the client performing capability negotiation.
+ * @param cmd  Parsed IRC command containing the CAP subcommand and parameters.
+ */
+void Server::handleCap(Client &cl, const IrcCommand &cmd)
+{
+    if (cmd.params.empty())
+        return;
+
+    std::string subcmd = cmd.params[0];
+	std::cout << "[CAP] echo-message enabled for fd=" << cl.fd << "\n";
+    if (subcmd == "LS")
+    {
+        cl.capActive = true;
+        enqueueToClient(cl.fd, ":ircserv CAP * LS :echo-message\r\n");
+        return;
+    }
+
+    if (subcmd == "REQ")
+    {
+        cl.capActive = true;
+
+        if (cmd.params.size() < 2)
+            return;
+
+        std::string caps = cmd.params[1];
+
+        if (caps == "echo-message")
+        {
+            cl.capEchoMessage = true;
+            enqueueToClient(cl.fd, ":ircserv CAP * ACK :echo-message\r\n");
+        }
+        else
+        {
+            enqueueToClient(cl.fd, ":ircserv CAP * NAK :" + caps + "\r\n");
+        }
+        return;
+    }
+
+    if (subcmd == "END")
+    {
+        cl.capActive = false;
+        tryRegister(cl);
+        return;
+    }
+}
 
 
 

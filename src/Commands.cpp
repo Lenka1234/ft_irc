@@ -86,7 +86,10 @@ void Server::processLine(Client &cl, const std::string &line)
 
     // CAP negotiation is commonly sent by real clients (WeeChat/irssi). We’re not implementing CAP in mandatory part
     if (cmd.cmd == "CAP")
+    {
+        handleCap(cl, cmd);
         return;
+    }
 
     // PING must work even before registration (clients use it to keep the connection alive)
     if (cmd.cmd == "PING")
@@ -217,6 +220,9 @@ void Server::tryRegister(Client &cl)
         return;
     }
 
+    if (cl.capActive)
+		return;
+
     if (!cl.pass_ok)
     {
         std::cout << "[tryRegister] pass_ok is false -> return\n";
@@ -241,6 +247,7 @@ void Server::tryRegister(Client &cl)
     enqueueToClient(cl.fd, ":ircserv 001 " + cl.nick +
         " :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
 }
+
 
 	void Server::pingCommand(Client &cl, const IrcCommand &cmd)
 	{
@@ -728,7 +735,8 @@ void Server::privmsgCommand(Client &cl, const IrcCommand &cmd)
             enqueueToClient(cl.fd, makeNumeric(cl, 401, target + " :No such nick/channel"));
             return;
         }
-
+        if (cl.capEchoMessage && dst->fd != cl.fd)
+                enqueueToClient(cl.fd, wire);
         enqueueToClient(dst->fd, wire);//queue the DM to the recipient
         return;
     }
