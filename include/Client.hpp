@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:44:38 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/04 19:44:44 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/03/30 19:53:12 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -46,7 +46,9 @@ struct Client
     Client(int f) // when we accept() a new fd.
         : fd(f), // Store the accepted socket.
           pass_ok(false),
-          registered(false)
+          registered(false),
+          capActive(false),
+          capEchoMessage(false)
     {
     }
 };

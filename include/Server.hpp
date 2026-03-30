@@ -84,6 +84,9 @@ class Server
 		void partCommand(Client &cl, const IrcCommand &cmd);
 		void handleCap(Client &cl, const IrcCommand &cmd);
 
+		void inviteCommand(Client &cl, const IrcCommand &cmd);
+		void kickCommand(Client &cl, const IrcCommand &cmd);
+
 		Channel *findChannelOrReply(Client &cl, const std::string &chan);
 		bool requireMember(Client &cl, Channel &ch);
 		bool requireOperator(Client &cl, Channel &ch);

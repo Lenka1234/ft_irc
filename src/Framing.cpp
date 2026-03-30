@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:45:24 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/04 20:12:16 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/03/30 22:51:00 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -26,14 +26,20 @@ void Framing::enforceLimits(std::string &inbuf)
 std::vector<std::string> Framing::extractLines(std::string &inbuf)
 {
     std::vector<std::string> lines;// Collected complete lines.
-    std::size_t pos; // Position of "\r\n" delimiter.
+    std::size_t pos; // Position of delimiter.
 
     enforceLimits(inbuf);
 
-    while ((pos = inbuf.find("\r\n")) != std::string::npos) // While a full line exists...
+    while ((pos = inbuf.find('\n')) != std::string::npos) // While a full line exists...
     {
-        lines.push_back(inbuf.substr(0, pos)); // Take everything before "\r\n".
-        inbuf.erase(0, pos + 2); // Remove line + the 2 chars "\r\n".
+        std::string line = inbuf.substr(0, pos); //everything before '\n'
+        if (!line.empty() && line[line.size() - 1] == '\r')
+            line.erase(line.size() - 1);
+        
+        if (!line.empty())
+            lines.push_back(line);
+        
+        inbuf.erase(0, pos + 1); // Remove line +  "n".
     }
     return lines;// Return all complete lines found.
 }

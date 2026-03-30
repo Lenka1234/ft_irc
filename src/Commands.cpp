@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Commands.cpp                                       :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
+/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/20 12:05:50 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/03/30 22:50:50 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -78,12 +78,17 @@ static std::string makePrivmsgWire(const Client &from, const std::string &target
 
 void Server::processLine(Client &cl, const std::string &line)
 {
-    // std::cout << "fd=" << cl.fd << " LINE: [" << line << "]\n"; // debug log
+    std::cout << "fd=" << cl.fd << " LINE: [" << line << "]\n"; // debug log
 
     IrcCommand cmd = IrcParser::parse(line); // parse into cmd + params (trailing ':' supported)
     if (cmd.cmd.empty())
         return;
 
+    std::cout << "CMD=" << cmd.cmd;
+    for (size_t i = 0; i < cmd.params.size(); ++i)
+        std::cout << " [" << cmd.params[i] << "]";
+    std::cout << "\n";
+    
     // CAP negotiation is commonly sent by real clients (WeeChat/irssi). We’re not implementing CAP in mandatory part
     if (cmd.cmd == "CAP")
     {
@@ -149,6 +154,20 @@ void Server::processLine(Client &cl, const std::string &line)
     {
         handleMode(cl, cmd);
 		return ;
+    }
+
+    //---INVITE---
+    if (cmd.cmd == "INVITE")
+    {
+        inviteCommand(cl, cmd);
+        return;
+    }
+
+    //--KICK---
+    if (cmd.cmd == "KICK")
+    {
+        kickCommand(cl, cmd);
+        return;
     }
 
 
@@ -403,52 +422,150 @@ void Server::partCommand(Client &cl, const IrcCommand &cmd)
     }
 }
 
-
-	void Server::handleTopic(Client &cl, const IrcCommand &cmd)
-	{
-        if (cmd.params.size() < 1)
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 461, "TOPIC :Not enough parameters"));
-            return;
-        }
-
-        std::string chan = cmd.params[0];
-        Channel *ch = _state.getChannel(chan);
-
-        if (!ch)
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 403, chan + " :No such channel"));
-            return;
-        }
-
-        if (!isMember(*ch, cl.fd))
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 442, chan + " :You're not on that channel"));
-            return;
-        }
-
-        //topic: TOPIC #chan
-        if (cmd.params.size() == 1)
-        {
-            if (ch->topic.empty())
-                enqueueToClient(cl.fd, makeNumeric(cl, 331, chan + " :No topic is set"));
-            else
-                enqueueToClient(cl.fd, makeNumeric(cl, 332, chan + " :" + ch->topic));
-            return;
-        }
-
-        //set topic: TOPIC #chan :new topic
-        if (ch->topic_op_only && !isOp(*ch, cl.fd))
-        {
-            enqueueToClient(cl.fd, makeNumeric(cl, 482, chan + " :You're not channel operator"));
-            return;
-        }
-
-        ch->topic = cmd.params[1];
-        std::string msg = makePrefix(cl) + " TOPIC " + chan + " :" + ch->topic + "\r\n";
-        broadcastToChannel(*ch, msg); // include sender (normal IRC behavior)
+void Server::inviteCommand(Client &cl, const IrcCommand &cmd)
+{
+    // INVITE <nick> <#channel>
+    if (cmd.params.size() < 2)
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 461, "INVITE :Not enough parameters"));
         return;
     }
+
+    std::string targetNick = cmd.params[0];
+    std::string chan = cmd.params[1];
+
+    Client *target = _state.findClientByNick(targetNick);
+    if (!target)
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 401, targetNick + " :No such nick/channel"));
+        return;
+    }
+
+    Channel *ch = findChannelOrReply(cl, chan);
+    if (!ch)
+        return;
+
+    if (!requireMember(cl, *ch))
+        return;
+
+    if (!requireOperator(cl, *ch))
+        return;
+
+    if (isMember(*ch, target->fd))
+    {
+        // 443 ERR_USERONCHANNEL
+        enqueueToClient(cl.fd, makeNumeric(cl, 443, targetNick + " " + chan + " :is already on channel"));
+        return;
+    }
+
+    // store invitation so +i JOIN can pass
+    ch->invited.insert(targetNick);
+
+    // send INVITE message to the target user
+    enqueueToClient(target->fd,
+        makePrefix(cl) + " INVITE " + targetNick + " " + chan + "\r\n");
+
+    //341 RPL_INVITING back to inviter
+    enqueueToClient(cl.fd, makeNumeric(cl, 341, targetNick + " " + chan));
+}
+
+void Server::kickCommand(Client &cl, const IrcCommand &cmd)
+{
+    // KICK <#channel> <nick> [:reason]
+    if (cmd.params.size() < 2)
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 461, "KICK :Not enough parameters"));
+        return;
+    }
+
+    std::string chan = cmd.params[0];
+    std::string targetNick = cmd.params[1];
+    std::string reason = (cmd.params.size() >= 3 ? cmd.params[2] : "Kicked");
+
+    Channel *ch = findChannelOrReply(cl, chan);
+    if (!ch)
+        return;
+
+    if (!requireMember(cl, *ch))
+        return;
+
+    if (!requireOperator(cl, *ch))
+        return;
+
+    Client *target = _state.findClientByNick(targetNick);
+    if (!target)
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 401, targetNick + " :No such nick/channel"));
+        return;
+    }
+
+    if (!isMember(*ch, target->fd))
+    {
+        // 441 ERR_USERNOTINCHANNEL
+        enqueueToClient(cl.fd,
+            makeNumeric(cl, 441, targetNick + " " + chan + " :They aren't on that channel"));
+        return;
+    }
+
+    // broadcast KICK before removing, so the target receives it too
+    std::string msg = makePrefix(cl) + " KICK " + chan + " " + targetNick + " :" + reason + "\r\n";
+    broadcastToChannel(*ch, msg);
+
+    // remove member + clear invitation
+    ch->members.erase(target->fd);
+    ch->invited.erase(targetNick);
+
+    // if channel becomes empty, delete it
+    if (ch->members.empty())
+        _state.channels.erase(ch->name);
+}
+
+
+void Server::handleTopic(Client &cl, const IrcCommand &cmd)
+{
+    if (cmd.params.size() < 1)
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 461, "TOPIC :Not enough parameters"));
+        return;
+    }
+
+    std::string chan = cmd.params[0];
+    Channel *ch = _state.getChannel(chan);
+
+    if (!ch)
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 403, chan + " :No such channel"));
+        return;
+    }
+
+    if (!isMember(*ch, cl.fd))
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 442, chan + " :You're not on that channel"));
+        return;
+    }
+
+    //topic: TOPIC #chan
+    if (cmd.params.size() == 1)
+    {
+        if (ch->topic.empty())
+            enqueueToClient(cl.fd, makeNumeric(cl, 331, chan + " :No topic is set"));
+        else
+            enqueueToClient(cl.fd, makeNumeric(cl, 332, chan + " :" + ch->topic));
+        return;
+    }
+
+    //set topic: TOPIC #chan :new topic
+    if (ch->topic_op_only && !isOp(*ch, cl.fd))
+    {
+        enqueueToClient(cl.fd, makeNumeric(cl, 482, chan + " :You're not channel operator"));
+        return;
+    }
+
+    ch->topic = cmd.params[1];
+    std::string msg = makePrefix(cl) + " TOPIC " + chan + " :" + ch->topic + "\r\n";
+    broadcastToChannel(*ch, msg); // include sender (normal IRC behavior)
+    return;
+}
 
     void Server::handleMode(Client &cl, const IrcCommand &cmd)
 {
