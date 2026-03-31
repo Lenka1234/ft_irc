@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/30 22:50:50 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/01 00:04:44 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -357,6 +357,16 @@ void Server::tryRegister(Client &cl)
         return;
     }
 
+    static std::string trimWs(const std::string &s)
+    {
+        const std::string ws = " \t\r\n";
+        std::string::size_type b = s.find_first_not_of(ws);
+        if (b == std::string::npos)
+            return "";
+        std::string::size_type e = s.find_last_not_of   (ws);
+        return s.substr(b, e - b + 1);
+    }
+
 	void Server::joinCommand(Client &cl, const IrcCommand &cmd)
 	{
         if (cmd.params.size() < 1)
@@ -365,13 +375,50 @@ void Server::tryRegister(Client &cl)
             return;
         }
 
-        //"JOIN #chan"
-        std::string joinLine = "JOIN " + cmd.params[0];
-        if (cmd.params.size() >= 2)
-            joinLine += " " + cmd.params[1]; // pass key along if given
+        // JOIN <chan>{,<chan>} [<key>{,<key>}]
+        std::string chans = cmd.params[0];
+        std::string keys  = (cmd.params.size() >= 2 ? cmd.params[1] : "");
 
-        handleJoin(cl, joinLine);
-        return;
+        std::vector<std::string> chanList;
+        std::vector<std::string> keyList;
+
+        // split channels
+        {
+            std::stringstream ss(chans);
+            std::string item;
+            while (std::getline(ss, item, ','))
+            {
+                chanList.push_back(item);
+            }
+        }
+
+        // split keys
+        if (!keys.empty())
+        {
+            std::stringstream ss(keys);
+            std::string item;
+            while (std::getline(ss, item, ','))
+                keyList.push_back(item); // can be empty
+        }
+
+        // process each channel with its matching key (if any)
+        for (std::size_t i = 0; i < chanList.size(); ++i)
+        {
+            std::string chan = trimWs(chanList[i]);
+            if (chan.empty())
+                continue;//handles JOIN #a,,#b
+            
+            std::string joinLine = "JOIN " + chan;
+            
+            if (i < keyList.size())
+            {
+                std::string key = trimWs(keyList[i]);
+                if (!key.empty()) // handles JOIN #a,#b keyA,
+                    joinLine += " " + key;
+            }
+
+            handleJoin(cl, joinLine);
+        }
     }
 
 void Server::partCommand(Client &cl, const IrcCommand &cmd)
@@ -394,6 +441,7 @@ void Server::partCommand(Client &cl, const IrcCommand &cmd)
 
     while (std::getline(ss, chanName, ','))
     {
+        chanName = trimWs(chanName);
         if (chanName.empty())
             continue;
 
