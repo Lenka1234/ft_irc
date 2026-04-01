@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/01 00:04:44 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/01 15:54:00 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -103,6 +103,13 @@ void Server::processLine(Client &cl, const std::string &line)
 		return ;
     }
 
+    // ---- QUIT ----
+    if (cmd.cmd == "QUIT")
+    {
+        quitCommand(cl, cmd);
+        return;
+    }
+
     // ---- PASS ----
     if (cmd.cmd == "PASS")
     {
@@ -176,6 +183,13 @@ void Server::processLine(Client &cl, const std::string &line)
     {
         privmsgCommand(cl, cmd);
 		return ;
+    }
+
+    //----NOTICE---
+    if (cmd.cmd == "NOTICE")
+    {
+        noticeCommand(cl, cmd);
+        return;
     }
 
 	if (cmd.cmd == "NAMES")
@@ -568,6 +582,106 @@ void Server::kickCommand(Client &cl, const IrcCommand &cmd)
         _state.channels.erase(ch->name);
 }
 
+void Server::quitCommand(Client &cl, const IrcCommand &cmd)
+{
+    // QUIT [:reason]
+    int fd = cl.fd; // copy fd because cl may be erased
+
+    std::string reason = "Client Quit";
+    if (!cmd.params.empty() && !cmd.params[0].empty())
+        reason = cmd.params[0];
+
+    //if not registered (no nick), just disconnect silently.
+    if (cl.nick.empty())
+    {
+        removeClient(fd);
+        return;
+    }
+
+    std::string msg = makePrefix(cl) + " QUIT :" + reason + "\r\n";
+
+    //send QUIT to everyone who shares a channel with this user
+    std::set<int> targets;
+
+    for (std::map<std::string, Channel>::iterator chit = _state.channels.begin();
+         chit != _state.channels.end(); ++chit)
+    {
+        Channel &ch = chit->second;
+        if (!isMember(ch, fd))
+            continue;
+
+        for (std::map<int, ChannelMember>::iterator mit = ch.members.begin();
+             mit != ch.members.end(); ++mit)
+        {
+            int otherFd = mit->first;
+            if (otherFd != fd)
+                targets.insert(otherFd);
+        }
+    }
+
+    for (std::set<int>::iterator it = targets.begin(); it != targets.end(); ++it)
+        enqueueToClient(*it, msg);
+
+    //remove the client from server state
+    removeClient(fd);
+}
+
+static std::string makeNoticeWire(const Client &from,
+                                  const std::string &target,
+                                  const std::string &text)
+{
+    return makePrefix(from) + " NOTICE " + target + " :" + text + "\r\n";
+}
+
+void Server::noticeCommand(Client &cl, const IrcCommand &cmd)
+{
+    // NOTICE <target> :text
+    // do NOT send error replies (silent ignore)
+    if (cmd.params.size() < 2)
+        return;
+
+    std::string target = cmd.params[0];
+    std::string text   = cmd.params[1];
+
+    if (target.empty() || text.empty())
+        return;
+
+    std::string wire = makeNoticeWire(cl, target, text);
+
+    // channel notice
+    if (!target.empty() && target[0] == '#')
+    {
+        Channel *ch = _state.getChannel(target);
+        if (!ch)
+            return;
+
+        // in server, speaking to a channel requires membership
+        // For NOTICE we enforce the same rule, but silently
+        if (ch->members.find(cl.fd) == ch->members.end())
+            return;
+
+        for (std::map<int, ChannelMember>::iterator it = ch->members.begin();
+             it != ch->members.end(); ++it)
+        {
+            int memberFd = it->first;
+            if (memberFd == cl.fd)
+                continue;
+
+            if (!_state.getClient(memberFd))
+                continue;
+
+            enqueueToClient(memberFd, wire);
+        }
+        return;
+    }
+
+    // user notice
+    Client *dst = _state.findClientByNick(target);
+    if (!dst)
+        return;
+
+    enqueueToClient(dst->fd, wire);
+}
 
 void Server::handleTopic(Client &cl, const IrcCommand &cmd)
 {

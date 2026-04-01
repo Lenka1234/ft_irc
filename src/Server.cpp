@@ -220,6 +220,8 @@ void Server::handleClient(int fd)
 	for (size_t i = 0; i < lines.size(); ++i)
 		{
 			processLine(cl, lines[i]);
+			if (!_state.hasClient(fd))
+				return;
 		}
 }
 

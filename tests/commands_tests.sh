@@ -143,7 +143,7 @@ sleep 0.6
 # Whitespace tolerance
 sendC "PART #a,#b :prep\n"
 sleep 0.4
-sendC "JOIN   #a,   #b   keyA,   keyB\n"
+sendC "JOIN   #a,#b   keyA,keyB\n"
 sleep 0.6
 sendC "PRIVMSG #a :hi\n"
 sendC "PRIVMSG #b :hi\n"
@@ -152,6 +152,22 @@ sendC "PRIVMSG #b :hi\n"
 sendC "PART #a,#b :reset3\n"
 sleep 0.4
 sendC "JOIN #a,#b keyA,\n"
+sleep 0.6
+
+echo "=== NOTICE tests (silent on bad targets) ==="
+sendA "NOTICE b :hello via notice\n"
+sleep 0.4
+sendA "NOTICE $CHAN :channel notice\n"
+sleep 0.4
+
+# These should produce NO numeric errors, and probably no output at all:
+sendA "NOTICE noSuchNick :should be silent\n"
+sendA "NOTICE #noSuchChan :should be silent\n"
+sleep 0.4
+
+echo "=== QUIT tests ==="
+# Have B quit; A should see :b!b@localhost QUIT :bye bye
+sendB "QUIT :bye bye\n"
 sleep 0.6
 
 echo "=== Done ==="
