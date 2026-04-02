@@ -3,15 +3,16 @@
 /*                                                        :::      ::::::::   */
 /*   Commands.cpp                                       :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
+/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/01 15:54:00 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/02 17:48:39 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 #include "../include/Server.hpp"
 #include "../include/IrcParser.hpp"
+#include "../include/Logger.hpp"
 
 /*
 ** standard IRC numeric reply line.
@@ -78,17 +79,20 @@ static std::string makePrivmsgWire(const Client &from, const std::string &target
 
 void Server::processLine(Client &cl, const std::string &line)
 {
-    std::cout << "fd=" << cl.fd << " LINE: [" << line << "]\n"; // debug log
+    //std::cout << "fd=" << cl.fd << " LINE: [" << line << "]\n"; // debug log
+	LOG("fd=" << cl.fd << " LINE: [" << line << "]");
 
     IrcCommand cmd = IrcParser::parse(line); // parse into cmd + params (trailing ':' supported)
     if (cmd.cmd.empty())
         return;
 
-    std::cout << "CMD=" << cmd.cmd;
+    //std::cout << "CMD=" << cmd.cmd;
+	LOG("CMD=" << cmd.cmd);
     for (size_t i = 0; i < cmd.params.size(); ++i)
-        std::cout << " [" << cmd.params[i] << "]";
-    std::cout << "\n";
-    
+        //std::cout << " [" << cmd.params[i] << "]";
+		LOG(" [" << cmd.params[i] << "]");
+    LOG("\n");
+
     // CAP negotiation is commonly sent by real clients (WeeChat/irssi). We’re not implementing CAP in mandatory part
     if (cmd.cmd == "CAP")
     {
@@ -240,16 +244,18 @@ void Server::processLine(Client &cl, const std::string &line)
 //keeping debugs for now
 void Server::tryRegister(Client &cl)
 {
-    std::cout << "[tryRegister] fd=" << cl.fd
-              << " registered=" << cl.registered
-              << " pass_ok=" << cl.pass_ok
-              << " nick='" << cl.nick << "'"
-              << " user='" << cl.user << "'"
-              << "\n";
+    //std::cout << "[tryRegister] fd=" << cl.fd
+    //          << " registered=" << cl.registered
+    //          << " pass_ok=" << cl.pass_ok
+    //          << " nick='" << cl.nick << "'"
+    //          << " user='" << cl.user << "'"
+    //          << "\n";
+	LOG("[tryRegister] fd=" << cl.fd << " registered=" << cl.registered << " pass_ok=" << cl.pass_ok
+		<< " nick='" << cl.nick << "'" << " user='" << cl.user << "'"  << "\n";);
 
     if (cl.registered)
     {
-        std::cout << "[tryRegister] already registered -> return\n";
+        LOG("[tryRegister] already registered -> return\n");
         return;
     }
 
@@ -258,24 +264,24 @@ void Server::tryRegister(Client &cl)
 
     if (!cl.pass_ok)
     {
-        std::cout << "[tryRegister] pass_ok is false -> return\n";
+        LOG("[tryRegister] pass_ok is false -> return\n");
         return;
     }
 
     if (cl.nick.empty())
     {
-        std::cout << "[tryRegister] nick empty -> return\n";
+        LOG("[tryRegister] nick empty -> return\n");
         return;
     }
 
     if (cl.user.empty())
     {
-        std::cout << "[tryRegister] user empty -> return\n";
+        LOG("[tryRegister] user empty -> return\n");
         return;
     }
 
     cl.registered = true;
-    std::cout << "[tryRegister] SUCCESS -> registered=true, sending 001\n";
+    LOG("[tryRegister] SUCCESS -> registered=true, sending 001\n");
 
     enqueueToClient(cl.fd, ":ircserv 001 " + cl.nick +
         " :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
@@ -421,9 +427,9 @@ void Server::tryRegister(Client &cl)
             std::string chan = trimWs(chanList[i]);
             if (chan.empty())
                 continue;//handles JOIN #a,,#b
-            
+
             std::string joinLine = "JOIN " + chan;
-            
+
             if (i < keyList.size())
             {
                 std::string key = trimWs(keyList[i]);

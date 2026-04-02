@@ -1,7 +1,7 @@
 NAME    := ircserv
 
 CC      := c++
-CFLAGS  := -Wall -Wextra -Werror -std=c++98
+CFLAGS  := -Wall -Wextra -Werror -std=c++98 -g
 RM      := rm -f
 
 GREEN   := \033[0;32m

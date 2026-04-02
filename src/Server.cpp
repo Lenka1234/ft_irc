@@ -1,4 +1,5 @@
 #include "../include/Server.hpp"
+#include "../include/Logger.hpp"
 
 Server::Server(int port, const std::string &password)
 	: _port(port), _password(password), _server_fd(-1)
@@ -17,7 +18,7 @@ Server::~Server()
     _state.clients.clear();
     _state.channels.clear();
 
-    std::cout << "Server shut down cleanly\n";
+    std::cout << "\nServer shut down cleanly\n";
 }
 
 /**
@@ -209,7 +210,7 @@ void Server::handleClient(int fd)
 	int n = recv(fd, buf, 512, 0);
 	if (n == 0)
 	{
-		std::cout << "Client disconnected fd=" << fd << "\n";
+		LOG("Client disconnected fd=" << fd << "\n");
 		removeClient(fd);
 		return;
 	}
@@ -291,7 +292,8 @@ void Server::acceptClient()
 
 		_state.clients.insert(std::make_pair(client_fd, Client(client_fd)));
 
-		std::cout << "New client connected fd=" << client_fd << "\n";
+		//std::cout << "New client connected fd=" << client_fd << "\n";
+		LOG("New client connected fd=" << client_fd);
 
 		// const std::string hello = ":ircserv NOTICE * :connected\r\n";
 		// (void)send(client_fd, hello.c_str(), hello.size(), 0);
@@ -444,7 +446,7 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
         return;
 
     std::string subcmd = cmd.params[0];
-	std::cout << "[CAP] echo-message enabled for fd=" << cl.fd << "\n";
+	LOG("[CAP] echo-message enabled for fd=" << cl.fd);
     if (subcmd == "LS")
     {
         cl.capActive = true;
