@@ -7,8 +7,17 @@ Server::Server(int port, const std::string &password)
 
 Server::~Server()
 {
-	if (_server_fd >= 0)
-		close(_server_fd);
+	for (size_t i = 0; i < _pollFds.size(); ++i)
+	{
+		if (_pollFds[i].fd >= 0)
+			close(_pollFds[i].fd);
+	}
+
+    _pollFds.clear();
+    _state.clients.clear();
+    _state.channels.clear();
+
+    std::cout << "Server shut down cleanly\n";
 }
 
 /**
@@ -97,7 +106,7 @@ void Server::initSocket()
  */
 void Server::start()
 {
-	while (true)
+	while (g_running)
 	{
 		_pollFds[0].events = POLLIN;
 		_pollFds[0].revents = 0;

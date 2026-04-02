@@ -16,7 +16,9 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sstream>
+#include <signal.h>
 
+#include "Signal.hpp"
 #include "ServerState.hpp"
 #include "Framing.hpp"
 #include "IrcParser.hpp"
