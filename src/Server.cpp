@@ -318,16 +318,19 @@ void Server::acceptClient()
  */
 void Server::removeClient(int fd)
 {
-	for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
-		 it != _state.channels.end(); )
-	{
-		it->second.members.erase(fd);
+	// for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
+	// 	 it != _state.channels.end(); )
+	// {
+	// 	it->second.members.erase(fd);
 
-		if (it->second.members.empty())
-			_state.channels.erase(it++);
-		else
-			++it;
-	}
+	// 	if (it->second.members.empty())
+	// 		_state.channels.erase(it++);
+	// 	else
+	// 		++it;
+	// }
+
+	//this line will behave the same and also cleanup invite
+	_state.removeClientFromAllChannels(fd);
 
 	close(fd);
 

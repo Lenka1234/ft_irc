@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/01 15:54:00 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/02 19:15:22 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -440,7 +440,7 @@ void Server::partCommand(Client &cl, const IrcCommand &cmd)
     if (cmd.params.empty())
     {
         enqueueToClient(cl.fd,
-            ":ircserv 461 " + cl.nick + " PART :Not enough parameters\r\n");
+            makeNumeric(cl, 461, " PART :Not enough parameters\r\n"));
         return;
     }
 
@@ -1033,8 +1033,8 @@ void Server::privmsgCommand(Client &cl, const IrcCommand &cmd)
 		if (it == _state.channels.end())
 		{
 			enqueueToClient(cl.fd,
-				":ircserv 366 " + cl.nick + " " + channelName +
-				" :End of /NAMES list.\r\n");
+				makeNumeric(cl, 366, channelName +
+				" :End of /NAMES list.\r\n"));
 			return;
 		}
 		sendNamesReply(cl, it->second);
