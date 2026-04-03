@@ -72,3 +72,7 @@ nc -C 127.0.0.1 6667 (in another terminal to create new clients)
 /part <channel> <message>
 /close (close channel buffer)
 /disconnet (leave server entirely)
+
+//for tests
+bash ./tests/commands_tests.sh
+bash ./tests/stress_tests.sh 
