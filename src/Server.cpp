@@ -92,7 +92,7 @@ void Server::initSocket()
 
 	_pollFds.push_back(pfd);
 
-	std::cout << "Server listening on port " << _port << std::endl;
+	LOG("Server listening on port " << _port << "\n");
 }
 
 /**
@@ -446,10 +446,10 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
         return;
 
     std::string subcmd = cmd.params[0];
-	LOG("[CAP] echo-message enabled for fd=" << cl.fd);
     if (subcmd == "LS")
     {
         cl.capActive = true;
+		LOG("[CAP] LS from fd=" << cl.fd);
         enqueueToClient(cl.fd, ":ircserv CAP * LS :echo-message\r\n");
         return;
     }
@@ -462,10 +462,12 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
             return;
 
         std::string caps = cmd.params[1];
+		LOG("[CAP] REQ from fd=" << cl.fd << " caps=" << caps);
 
         if (caps == "echo-message")
         {
             cl.capEchoMessage = true;
+			LOG("[CAP] echo-message enabled for fd=" << cl.fd);
             enqueueToClient(cl.fd, ":ircserv CAP * ACK :echo-message\r\n");
         }
         else
@@ -478,10 +480,12 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
     if (subcmd == "END")
     {
         cl.capActive = false;
+		LOG("[CAP] END from fd=" << cl.fd);
         tryRegister(cl);
         return;
     }
 }
+
 
 
 

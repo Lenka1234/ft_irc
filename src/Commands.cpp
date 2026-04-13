@@ -6,7 +6,7 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/02 17:48:39 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/13 18:11:42 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -996,20 +996,34 @@ void Server::privmsgCommand(Client &cl, const IrcCommand &cmd)
                 return;
             }
             //forward to every other channel member
-            for (std::map<int, ChannelMember>::iterator it = ch->members.begin();
-                 it != ch->members.end(); ++it)
-            {
-                int memberFd = it->first;//member socket fd
+            //for (std::map<int, ChannelMember>::iterator it = ch->members.begin();
+            //     it != ch->members.end(); ++it)
+            //{
+            //    int memberFd = it->first;//member socket fd
 
-                if (memberFd == cl.fd)//skip sender
-                    continue;
+            //    if (memberFd == cl.fd)//skip sender
+            //        continue;
 
-                //skip if client object vanished
-                if (!_state.getClient(memberFd))
-                    continue;
+            //    //skip if client object vanished
+            //    if (!_state.getClient(memberFd))
+            //        continue;
 
-                enqueueToClient(memberFd, wire);//message to member
-            }
+            //    enqueueToClient(memberFd, wire);//message to member
+            //}
+			for (std::map<int, ChannelMember>::iterator it = ch->members.begin();
+    		it != ch->members.end(); ++it)
+			{
+				int memberFd = it->first;
+
+				if (!_state.getClient(memberFd))
+					continue;
+
+				// skip sender only if echo-message disabled
+				if (memberFd == cl.fd && !cl.capEchoMessage)
+					continue;
+
+				enqueueToClient(memberFd, wire);
+			}
             return;
         }
 
@@ -1020,9 +1034,9 @@ void Server::privmsgCommand(Client &cl, const IrcCommand &cmd)
             enqueueToClient(cl.fd, makeNumeric(cl, 401, target + " :No such nick/channel"));
             return;
         }
+        enqueueToClient(dst->fd, wire);//queue the DM to the recipient
         if (cl.capEchoMessage && dst->fd != cl.fd)
                 enqueueToClient(cl.fd, wire);
-        enqueueToClient(dst->fd, wire);//queue the DM to the recipient
         return;
     }
 
