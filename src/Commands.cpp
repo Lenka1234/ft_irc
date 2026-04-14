@@ -6,7 +6,7 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/13 18:11:42 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/14 11:50:29 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -183,7 +183,7 @@ void Server::processLine(Client &cl, const std::string &line)
 
 
     //---- PRIVMSG ----
-     if (cmd.cmd == "PRIVMSG")
+    if (cmd.cmd == "PRIVMSG")
     {
         privmsgCommand(cl, cmd);
 		return ;

@@ -1,5 +1,22 @@
 #include "../include/Server.hpp"
 #include "../include/Logger.hpp"
+/*for handle CAP*/
+static std::string stripLeadingColon(const std::string &s)
+{
+    if (!s.empty() && s[0] == ':')
+        return s.substr(1);
+    return s;
+}
+
+static std::vector<std::string> splitBySpace(const std::string &s)
+{
+    std::vector<std::string> out;
+    std::istringstream iss(s);
+    std::string token;
+    while (iss >> token)
+        out.push_back(token);
+    return out;
+}
 
 Server::Server(int port, const std::string &password)
 	: _port(port), _password(password), _server_fd(-1)
@@ -440,16 +457,63 @@ void Server::flushClient(int fd)
  * @param cl   Reference to the client performing capability negotiation.
  * @param cmd  Parsed IRC command containing the CAP subcommand and parameters.
  */
+//void Server::handleCap(Client &cl, const IrcCommand &cmd)
+//{
+//    if (cmd.params.empty())
+//        return;
+
+//    std::string subcmd = cmd.params[0];
+//    if (subcmd == "LS")
+//    {
+//        cl.capActive = true;
+//		LOG("[CAP] LS from fd=" << cl.fd);
+//        enqueueToClient(cl.fd, ":ircserv CAP * LS :echo-message\r\n");
+//        return;
+//    }
+
+//    if (subcmd == "REQ")
+//    {
+//        cl.capActive = true;
+
+//        if (cmd.params.size() < 2)
+//            return;
+
+//        std::string caps = cmd.params[1];
+//		LOG("[CAP] REQ from fd=" << cl.fd << " caps=" << caps);
+
+//        if (caps == "echo-message")
+//        {
+//            cl.capEchoMessage = true;
+//			LOG("[CAP] echo-message enabled for fd=" << cl.fd);
+//            enqueueToClient(cl.fd, ":ircserv CAP * ACK :echo-message\r\n");
+//        }
+//        else
+//        {
+//            enqueueToClient(cl.fd, ":ircserv CAP * NAK :" + caps + "\r\n");
+//        }
+//        return;
+//    }
+
+//    if (subcmd == "END")
+//    {
+//        cl.capActive = false;
+//		LOG("[CAP] END from fd=" << cl.fd);
+//        tryRegister(cl);
+//        return;
+//    }
+//}
+
 void Server::handleCap(Client &cl, const IrcCommand &cmd)
 {
     if (cmd.params.empty())
         return;
 
     std::string subcmd = cmd.params[0];
+
     if (subcmd == "LS")
     {
         cl.capActive = true;
-		LOG("[CAP] LS from fd=" << cl.fd);
+        LOG("[CAP] LS from fd=" << cl.fd);
         enqueueToClient(cl.fd, ":ircserv CAP * LS :echo-message\r\n");
         return;
     }
@@ -461,14 +525,26 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
         if (cmd.params.size() < 2)
             return;
 
-        std::string caps = cmd.params[1];
-		LOG("[CAP] REQ from fd=" << cl.fd << " caps=" << caps);
+        std::string caps = stripLeadingColon(cmd.params[1]);
+        LOG("[CAP] REQ from fd=" << cl.fd << " caps=" << caps);
 
-        if (caps == "echo-message")
+        std::vector<std::string> requested = splitBySpace(caps);
+        bool supported = true;
+        bool enableEcho = false;
+
+        for (size_t i = 0; i < requested.size(); ++i)
         {
-            cl.capEchoMessage = true;
-			LOG("[CAP] echo-message enabled for fd=" << cl.fd);
-            enqueueToClient(cl.fd, ":ircserv CAP * ACK :echo-message\r\n");
+            if (requested[i] == "echo-message")
+                enableEcho = true;
+            else
+                supported = false;
+        }
+
+        if (supported)
+        {
+            cl.capEchoMessage = enableEcho;
+            LOG("[CAP] echo-message enabled for fd=" << cl.fd);
+            enqueueToClient(cl.fd, ":ircserv CAP * ACK :" + caps + "\r\n");
         }
         else
         {
@@ -480,7 +556,7 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
     if (subcmd == "END")
     {
         cl.capActive = false;
-		LOG("[CAP] END from fd=" << cl.fd);
+        LOG("[CAP] END from fd=" << cl.fd);
         tryRegister(cl);
         return;
     }
