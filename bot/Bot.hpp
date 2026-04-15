@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:49:17 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/14 18:34:27 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/15 12:48:00 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -17,6 +17,8 @@
 #include <string>
 #include <map>
 #include "IrcParser.hpp"
+#include <set>
+#include <ctime>
 
 class Bot
 {
@@ -37,7 +39,48 @@ private:
         std::string warn;
         std::string err;
         std::string sparkle;
+
+        int nickFg; //color used for usernames inside bot messages
+        int nickBg; // -1 for none
     };
+
+    //command help
+    std::map<std::string, std::string> _help;
+
+    //changing channels
+    bool _colorsGlobal;
+    std::map<std::string, bool> _colorsByChannel;
+    std::map<std::string, bool> _welcomeByChannel;
+    std::map<std::string, bool> _quietByChannel;
+
+    //rules
+    std::string _rulesDefault;
+
+    //stats
+    time_t _startTime;
+    unsigned long _linesIn;
+    unsigned long _privmsgIn;
+    unsigned long _commandsIn;
+    unsigned long _repliesOut;
+    unsigned long _rateDrops;
+
+    // joined channels (bot membership)
+    std::set<std::string> _joined;
+
+    // NAMES + pending replies
+    std::map<std::string, std::string> _namesBuf; //chan -> "nick nick"
+    std::map<std::string, std::set<std::string> > _opsByChan; // chan ->ops
+    std::map<std::string, std::string> _pendingNamesReplyTo; //chan ->where to reply
+
+    // selftest
+    std::string _pendingPingToken;
+    time_t _pendingPingAt;
+    std::string _pendingPingReplyTo;
+
+    // rate limiting
+    time_t _windowStart;
+    int _sentInWindow;
+    std::map<std::string, time_t> _lastCmdByNick; //"nick|!cmd" -> last time
 
     std::map<std::string, Theme> _themes;
     std::string _themeGlobal;
@@ -45,7 +88,19 @@ private:
 
     std::string themeForTarget(const std::string &replyTarget) const;
     std::string fmt(const std::string &replyTarget, const std::string &kind, const std::string &text) const;
+    std::string fmtChat(const std::string  &replyTarget, const std::string &kind, const std::string &fromNick, const std::string &text) const;
     bool setThemeForTarget(const std::string &replyTarget, const std::string &name);
+    bool colorsOnForTarget(const std::string &replyTarget) const;
+
+    // command helpers
+    bool canSendNow();
+    bool canRunCmd(const std::string &fromNick, const std::string &cmd);
+    void replyMsg(const std::string &replyTarget, const std::string &kind, const std::string &fromNick, const std::string &text);
+
+    // parsing helpers
+    bool isRequesterOp(const std::string &chan, const std::string &nick) const;
+    std::string uptimeString() const;
+    std::string timeString() const;
 
     Bot(const Bot &);
     Bot &operator=(const Bot &);

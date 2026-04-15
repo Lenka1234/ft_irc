@@ -1,5 +1,15 @@
 #include "../include/Server.hpp"
 
+static bool hasToken(const std::string &caps, const std::string &tok)
+{
+    std::istringstream iss(caps);
+    std::string w;
+    while (iss >> w)
+        if (w == tok)
+            return true;
+    return false;
+}
+
 Server::Server(int port, const std::string &password)
 	: _port(port), _password(password), _server_fd(-1)
 {
@@ -432,6 +442,8 @@ void Server::flushClient(int fd)
  * @param cl   Reference to the client performing capability negotiation.
  * @param cmd  Parsed IRC command containing the CAP subcommand and parameters.
  */
+
+
 void Server::handleCap(Client &cl, const IrcCommand &cmd)
 {
     if (cmd.params.empty())
@@ -455,7 +467,10 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
 
         std::string caps = cmd.params[1];
 
-        if (caps == "echo-message")
+		if (!caps.empty() && caps[0] == ':')
+			caps.erase(0, 1);
+
+        if (hasToken(caps, "echo-message"))
         {
             cl.capEchoMessage = true;
             enqueueToClient(cl.fd, ":ircserv CAP * ACK :echo-message\r\n");

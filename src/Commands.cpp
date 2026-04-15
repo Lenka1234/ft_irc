@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/14 17:43:06 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/15 17:03:57 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -672,6 +672,8 @@ void Server::noticeCommand(Client &cl, const IrcCommand &cmd)
 
             enqueueToClient(memberFd, wire);
         }
+        if (cl.capEchoMessage)
+                enqueueToClient(cl.fd, wire);
         return;
     }
 
