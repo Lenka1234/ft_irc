@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:53:44 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/15 16:52:39 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/16 11:21:00 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -134,7 +134,7 @@ Bot::Bot(const std::string &host, int port,
     _help["!stats"] = "!stats — counters";
     _help["!selftest"]  = "!selftest — internal status + ping RTT";
     _help["!names"] = "!names [#chan] — list users (from NAMES)";
-    _help["!welcome"] = "!welcome on|off — greet joins";
+    _help["!welcome"] = "!welcome on|off — greet joins (default: ON)";
     _help["!rules"] = "!rules — show rules";
     _help["!ping"] = "!ping — pong";
     _help["!roll"] = "!roll — 1..100";
@@ -308,10 +308,24 @@ void Bot::handleLine(const std::string &line)
 
             // welcome others if enabled and we are in the channel
             std::map<std::string,bool>::iterator wit = _welcomeByChannel.find(chan);
-            bool welcomeOn = (wit != _welcomeByChannel.end() ? wit->second : false);
+            bool welcomeOn = (wit != _welcomeByChannel.end() ? wit->second : true); //on by default
 
-            if (welcomeOn && fromNick != _nick && _joined.find(chan) != _joined.end())
-            replyMsg(chan, "ok", fromNick, "welcome to " + chan + " ✦");
+            std::map<std::string,bool>::iterator qit = _quietByChannel.find(chan);
+            bool quiet = (qit != _quietByChannel.end() ? qit->second : false);
+
+            if (welcomeOn && !quiet && fromNick != _nick && _joined.find(chan) != _joined.end())
+            {
+                time_t now = std::time(NULL);
+                time_t &last = _lastWelcomeByChannel[chan];   // default 0 if not present
+
+                // one welcome per channel every 2 seconds
+                if (now - last >= 2)
+                {
+                    last = now;
+                    sendLine("PRIVMSG " + chan + " :" + fmtChat(chan, "ok", fromNick, "welcome to " + chan + " ✦"));
+                    _repliesOut++;
+                }
+            }
         }
         return;
     }
@@ -442,6 +456,26 @@ bool Bot::isRequesterOp(const std::string &chan, const std::string &nick) const
     return it->second.find(nick) != it->second.end();
 }
 
+static void themeFlavor(const std::string &theme, std::string &head, std::string &tail)
+{
+    if (theme == "neon") {
+        head = "⚡";
+        tail = "⚡ Move with energy.";
+    } else if (theme == "cozy") {
+        head = "🕯️";
+        tail = "🕯️ Soft steps still count.";
+    } else if (theme == "42") {
+        head = "✦";
+        tail = "✦ The answer is: keep going.";
+    } else if (theme == "girly") {
+        head = "💗";
+        tail = "💗 You've got this.";
+    } else {
+        head = "🔮";
+        tail = "";
+    }
+}
+
 void Bot::handlePrivmsg(const std::string &rawLine, const IrcCommand &cmd)
 {
     // cmd.params: [0]=target, [1]=text (trailing)
@@ -494,7 +528,7 @@ void Bot::handlePrivmsg(const std::string &rawLine, const IrcCommand &cmd)
     {
         std::map<std::string,bool>::iterator qit = _quietByChannel.find(replyTarget);
         bool quiet = (qit != _quietByChannel.end() ? qit->second : false);
-        if (quiet && !isRequesterOp(replyTarget, fromNick) && word != "!quiet")
+        if (quiet && !isRequesterOp(replyTarget, fromNick) && word != "!quiet" && word != "!welcome")
         return;
     }
 
@@ -575,11 +609,15 @@ void Bot::handlePrivmsg(const std::string &rawLine, const IrcCommand &cmd)
     if (word == "!motivation")
     {
         static const char *q[] = {
-            "Small steps still move stars.",
-            "You are not late — you are becoming.",
-            "One more try. That's the spell.",
-            "Focus is a lighthouse, not a cage.",
-            "Today: gentle effort, fierce consistency."
+            "Don't Panic.",
+            "Better to be happy than right.",
+            "Let the past hold on to itself and let the present move forward into the future.",
+            "I may not have gone where I intended to go, but I think I have ended up where I needed to be.",
+            "Time is an illusion. Lunchtime doubly so.",
+            "I love deadlines. I love the whooshing noise they make as they go by.",
+            "One is never alone with a rubber duck.",
+            "The answer to the great question...of Life, the Universe and Everything...is...forty-two."
+            
         };
         int n = (int)(sizeof(q)/sizeof(q[0]));
         replyMsg(replyTarget, "ok", fromNick, q[std::rand() % n]);
@@ -588,22 +626,51 @@ void Bot::handlePrivmsg(const std::string &rawLine, const IrcCommand &cmd)
 
     if (word == "!fortune")
     {
-        struct Card { const char *name; const char *meaning; };
-        static const Card deck[] = {
-            {"The Star", "Hope, renewal, guidance."},
-            {"The Fool", "New beginnings. Leap, but look."},
-            {"The Magician", "Skill + will = change."},
-            {"The Hermit", "Quiet focus reveals the path."},
-            {"Strength", "Soft heart, strong spine."},
-            {"Wheel of Fortune", "Change is coming — ride it."},
-            {"The Sun", "Clarity, joy, success."},
-            {"The Moon", "Uncertainty — trust intuition."}
-    };
-    int n = (int)(sizeof(deck)/sizeof(deck[0]));
-    int pick = std::rand() % n;
+        struct Card { const char *name; const char *meaning; const char *advice; };
 
-    replyMsg(replyTarget, "ok", fromNick,
-             std::string("🔮 ") + deck[pick].name + " — " + deck[pick].meaning);
+        static const Card majorArcana[] = {
+            {"The Fool", "New beginnings.", "Take the first step, brave, and practical."},
+            {"The Magician", "Skill meets opportunity.", "Use what you already have. Make a simple plan and start."},
+            {"The High Priestess", "Inner knowing.", "Pause and listen, you already know the answer."},
+            {"The Empress", "Growth and care.", "Nurture the thing you want to grow, feed it time and attention."},
+            {"The Emperor", "Structure and authority.", "Set one rule, one boundary, one deadline, and then follow it."},
+            {"The Hierophant", "Learning and tradition.", "Ask for guidance or follow a proven method."},
+            {"The Lovers", "Alignment and choice.", "Choose what matches your values, then commit."},
+            {"The Chariot", "Drive and control.", "Pick a direction and remove distractions for one focused sprint."},
+            {"Strength", "Gentle power.", "Be kind, but firm. Consistency beats intensity."},
+            {"The Hermit", "Reflection.", "Step back. Solve the next step, not the whole mountain."},
+            {"Wheel of Fortune", "Change in motion.", "Stay flexible, prepare two options and adapt fast."},
+            {"Justice", "Balance and truth.", "Be honest. Fix what's unfair or unclear, write it down."},
+            {"The Hanged Man", "New perspective.", "Stop pushing. Try the opposite approach once."},
+            {"Death", "Endings → renewal.", "Let something go today so the next chapter can start."},
+            {"Temperance", "Harmony.", "Mix patience with progress: steady pace, no extremes."},
+            {"The Devil", "Attachments.", "Name the trap. Break one small habit that feeds it."},
+            {"The Tower", "Sudden clarity.", "Rebuild from facts. Keep what works, drop what doesn't."},
+            {"The Star", "Hope and guidance.", "Do one hopeful action now, future YOU will thank you."},
+            {"The Moon", "Uncertainty.", "Don't guess. Gather one more piece of info first."},
+            {"The Sun", "Success and clarity.", "Share progress and keep going, you're on the right track."},
+            {"Judgement", "A wake-up call.", "Make the decision you've been delaying. Do it cleanly."},
+            {"The World", "Completion.", "Wrap it up. Finish even if it's not perfect."}
+        };
+
+    static const int majorArcanaCount = (int)(sizeof(majorArcana) / sizeof(majorArcana[0]));
+
+    int pick = std::rand() % majorArcanaCount;
+
+     std::string theme = themeForTarget(replyTarget);
+
+    std::string head, tail;
+    themeFlavor(theme, head, tail);
+
+    std::string msg =
+        head + " " + std::string(majorArcana[pick].name) +
+        " — " + majorArcana[pick].meaning +
+        " | Recommendation: " + majorArcana[pick].advice;
+
+    if (!tail.empty())
+        msg += " " + tail;
+
+    replyMsg(replyTarget, "ok", fromNick, msg);
     return;
 }
 
@@ -619,6 +686,16 @@ if (word == "!welcome")
     if (!isChannel)
     {
         replyMsg(replyTarget, "warn", fromNick, "use !welcome on|off in a channel");
+        return;
+    }
+    //show status if no args
+    if (rest.empty())
+    {
+        bool on = false;
+        std::map<std::string,bool>::iterator it = _welcomeByChannel.find(replyTarget);
+        if (it != _welcomeByChannel.end()) on = it->second;
+
+        replyMsg(replyTarget, "ok", fromNick, std::string("welcome messages: ") + (on ? "ON" : "OFF"));
         return;
     }
     if (rest == "on")
@@ -776,6 +853,13 @@ if (word == "!invite")
         return;
     }
 
+    if (!isRequesterOp(chan, _nick))
+    {
+        replyMsg(replyTarget, "err", fromNick,
+            "I'm not an operator in " + chan + ". Give me op: MODE " + chan + " +o " + _nick);
+        return;
+    }
+
     sendLine("INVITE " + nick2 + " " + chan);
     replyMsg(replyTarget, "ok", fromNick, "inviting " + nick2 + " to " + chan);
     return;
@@ -820,6 +904,13 @@ if (word == "!kick")
         return;
     }
 
+    if (!isRequesterOp(chan, _nick))
+    {
+        replyMsg(replyTarget, "err", fromNick,
+            "I'm not an operator in " + chan + ". Give me op: MODE " + chan + " +o " + _nick);
+        return;
+    }
+    
     sendLine("KICK " + chan + " " + nick2 + " :" + reason);
     replyMsg(replyTarget, "ok", fromNick, "kicking " + nick2 + " (" + reason + ")");
     return;

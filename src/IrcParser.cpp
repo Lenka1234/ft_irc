@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 16:28:32 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/13 22:23:07 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/16 08:48:20 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -40,7 +40,7 @@ IrcCommand IrcParser::parse(const std::string &line)
     }
 
     // 2) Skip spaces before command (defensive; some clients send extra spaces)
-    while (i < line.size() && line[i] == ' ')
+    while (i < line.size() && (line[i] == ' ' || line[i] == '\t'))
         ++i;
 
     // 3) Read command token

@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:49:17 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/15 12:48:00 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/16 10:19:38 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -19,6 +19,7 @@
 #include "IrcParser.hpp"
 #include <set>
 #include <ctime>
+
 
 class Bot
 {
@@ -39,11 +40,13 @@ private:
         std::string warn;
         std::string err;
         std::string sparkle;
-
+       
         int nickFg; //color used for usernames inside bot messages
         int nickBg; // -1 for none
     };
 
+    std::map<std::string, time_t> _lastWelcomeByChannel;
+  
     //command help
     std::map<std::string, std::string> _help;
 
