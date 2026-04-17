@@ -112,6 +112,26 @@ Example:
 
 ---
 
+## Connecting from another computer
+
+1. Find the server IP:
+
+```bash
+ip a
+```
+
+2. look for:
+
+```bash
+inet 192.168.X.X
+```
+
+3. on another computer:
+```bash
+/server add local 192.168.X.X/6667 -password=1234
+/connect local
+```
+
 #### Disable TLS (SSL)
 
 Our server does not use SSL, so it must be turned off:
@@ -386,6 +406,17 @@ Example:
 ```
 
 The recipient can accept or decline the transfer in their IRC client.
+In our case, all clients are running on the same machine. WeeChat usually downloads files to the home directory or to its default download location. We can check where WeeChat downloads files by running:
+
+```text
+/set xfer.file.download_path
+```
+
+To make testing easier, we can change the xfer setting to download files into the current directory:
+
+```text
+/set xfer.file.download_path .
+```
 
 ---
 
