@@ -72,3 +72,9 @@ nc -C 127.0.0.1 6667 (in another terminal to create new clients)
 /part <channel> <message>
 /close (close channel buffer)
 /disconnet (leave server entirely)
+
+BOT tests
+
+bash ./trillian_astra bash ./tests/bot_tests.sh 127.0.0.1 6667 mypassword #t Trillian-
+
+bash ./trillian_astra bash ./tests/bot_stress_tests.sh 127.0.0.1 6667 mypassword #t Trillian-Astra

@@ -6,11 +6,25 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:45:35 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/13 16:44:25 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/16 09:45:01 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 #include "../include/ServerState.hpp"
+
+static void ensureOneOperator(Channel &ch)
+{
+    if (ch.members.empty())
+        return;
+
+    for (std::map<int, ChannelMember>::iterator it = ch.members.begin();
+         it != ch.members.end(); ++it)
+    {
+        if (it->second.is_operator)
+            return;
+    }
+    ch.members.begin()->second.is_operator = true;
+}
 
 bool ServerState::hasClient(int fd) const
 {
@@ -44,22 +58,32 @@ Channel* ServerState::getChannel(const std::string& name)
 
 void ServerState::removeClientFromAllChannels(int fd)
 {
-    for (std::map<std::string, Channel>::iterator it = channels.begin(); it != channels.end(); ) // iterate channels
-    {
-        it->second.members.erase(fd);// remove fd from membership (no-op if absent)
+    Client *cl = getClient(fd);
+    std::string nick = (cl ? cl->nick : "");
 
-        if (it->second.members.empty())//if channel now has zero members
+    for (std::map<std::string, Channel>::iterator it = channels.begin();
+         it != channels.end(); )
+    {
+        it->second.members.erase(fd);
+
+        if (!nick.empty())
+            it->second.invited.erase(nick);
+        
+        ensureOneOperator(it->second);
+
+        if (it->second.members.empty())
         {
-            std::map<std::string, Channel>::iterator doomed = it; //save iterator to erase
-            ++it;// move forward BEFORE erase (iterator safety)
-            channels.erase(doomed);//remove empty channel from server
+            std::map<std::string, Channel>::iterator doomed = it;
+            ++it;
+            channels.erase(doomed);
         }
         else
         {
-            ++it;//channel still has users; keep it
+            ++it;
         }
     }
 }
+
 Channel& ServerState::getOrCreateChannel(const std::string& name)
 {
     std::map<std::string, Channel>::iterator it = channels.find(name);//search by name

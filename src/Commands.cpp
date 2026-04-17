@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Commands.cpp                                       :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
+/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/13 22:13:27 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/14 11:50:29 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/17 10:23:48 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -23,7 +23,22 @@
 ** Example:
 **   :ircserv 461 azyabeth PASS :Not enough parameters\r\n
 */
+// If a channel has members but no operators promote the first member, avoids channels getting stuck with nobody able to MODE/INVITE/KICK.)
+static void ensureOneOperator(Channel &ch)
+{
+    if (ch.members.empty())
+        return;
 
+    for (std::map<int, ChannelMember>::iterator it = ch.members.begin();
+         it != ch.members.end(); ++it)
+    {
+        if (it->second.is_operator)
+            return; // already has an operator
+    }
+
+    // promote the first member (lowest fd in the map)
+    ch.members.begin()->second.is_operator = true;
+}
 
 static std::string makePrefix(const Client &cl)
 {
@@ -483,6 +498,8 @@ void Server::partCommand(Client &cl, const IrcCommand &cmd)
 
         ch->invited.erase(cl.nick);
 
+        ensureOneOperator(*ch);
+
         if (ch->members.empty())
         {
             _state.channels.erase(ch->name);
@@ -583,6 +600,8 @@ void Server::kickCommand(Client &cl, const IrcCommand &cmd)
     ch->members.erase(target->fd);
     ch->invited.erase(targetNick);
 
+    ensureOneOperator(*ch);
+
     // if channel becomes empty, delete it
     if (ch->members.empty())
         _state.channels.erase(ch->name);
@@ -678,6 +697,8 @@ void Server::noticeCommand(Client &cl, const IrcCommand &cmd)
 
             enqueueToClient(memberFd, wire);
         }
+        if (cl.capEchoMessage)
+                enqueueToClient(cl.fd, wire);
         return;
     }
 

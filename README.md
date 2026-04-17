@@ -380,8 +380,50 @@ The recipient can accept or decline the transfer in their IRC client.
 
 ### Bot
 
-A bot feature is implemented as part of the bonus section.
-The bot can respond to specific commands and interact with users inside channels.
+A bot feature is implemented as part of the bonus section. The bot can respond to specific commands and interact with users inside channels.
+
+### Compilation
+
+After server is compiled:
+
+```bash
+make bonus
+```
+---
+
+### Run the bot
+
+With the IRC server running, open a terminal and start bot with:
+
+```bash
+./trillian-astra 127.0.0.1 <port> <password>
+```
+
+Where:
+
+- `<port>` is the TCP port on which the server will listen
+- `<password>` is the password required for IRC clients to connect
+
+## Commands
+
+!help / !help <cmd>
+!PRIVMSG $CHAN :!<cmd>
+!welcome
+!ping
+!roll
+!theme
+!colors
+!about
+!uptime
+!time
+!stats
+!rules
+!fortune
+!8ball
+!motivation
+!quiet
+!invite
+!kick
 
 ## Resources
 
