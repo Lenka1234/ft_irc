@@ -89,15 +89,14 @@ We mainly tested the server with:
 
 - WeeChat
 - HexChat
+- Irssi
 
-### WeeChat setup
-
-Before connecting to the IRC server, you need to configure a server profile in WeeChat.
 
 #### Run weechat
 ```text
 weechat
 ```
+### WeeChat setup
 
 #### Add a server
 
@@ -122,6 +121,14 @@ Our server does not use SSL, so it must be turned off:
 ```
 
 ---
+#### Set profile
+
+Before connecting to the IRC server, you need to configure a server profile in WeeChat.
+```text
+/set irc.server."server_name".nicks "nick"
+/set irc.server."server_name".username "username"
+/set irc.server."server_name".realname "realname"
+```
 
 #### Set password
 
@@ -206,6 +213,10 @@ Switch to a specific buffer:
 
 ```text
 /buffer <number>
+
+or
+
+ctrl + n/p
 ```
 
 ---
