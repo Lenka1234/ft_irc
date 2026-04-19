@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:49:17 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/16 10:19:38 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/19 13:52:10 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -106,7 +106,7 @@ private:
     std::string timeString() const;
 
     Bot(const Bot &);
-    Bot &operator=(const Bot &);
+    //Bot &operator=(const Bot &);
 
     bool connectSocket();
     //bool sendAll(const std::string &s);
