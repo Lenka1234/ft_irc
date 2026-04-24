@@ -6,7 +6,7 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/20 11:10:24 by lhusarov          #+#    #+#             */
-/*   Updated: 2026/04/20 11:18:54 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/24 18:41:54 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -104,7 +104,7 @@ void Server::initSocket()
 
 	_pollFds.push_back(pfd);
 
-	LOG("Server listening on port " << _port << "\n");
+	std::cout << "Server listening on port " << _port << "\n";
 }
 
 /**
@@ -202,7 +202,7 @@ void Server::handleClient(int fd)
 	int n = recv(fd, buf, 512, 0);
 	if (n == 0)
 	{
-		LOG("Client disconnected fd=" << fd << "\n");
+		std::cout << "Client disconnected fd=" << fd << "\n";
 		removeClient(fd);
 		return;
 	}
@@ -267,7 +267,7 @@ void Server::acceptClient()
 		_pollFds.push_back(pfd);
 
 		_state.clients.insert(std::make_pair(client_fd, Client(client_fd)));
-		LOG("New client connected fd=" << client_fd);
+		std::cout << "New client connected fd=" << client_fd << std::endl;
 	}
 }
 

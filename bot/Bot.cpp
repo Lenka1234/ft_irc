@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Bot.cpp                                            :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
+/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:53:44 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/19 14:57:46 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/24 17:29:45 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -30,6 +30,7 @@
 
 #include "../include/Framing.hpp"
 #include "../include/IrcParser.hpp"
+#include "../include/Logger.hpp"
 
 Bot::Bot(const std::string &host, int port, const std::string &password, const std::string &nick)
 : _host(host), _port(port), _password(password), _nick(nick), _fd(-1), _inbuf(""), _autoJoin("#t"), _autoJoined(false)
@@ -149,7 +150,7 @@ void Bot::sendLine(const std::string &line)
 		_outbuf += line;
 	else
 		_outbuf += line + "\r\n";
-	
+
 	flushOutbuf();
 }
 
@@ -191,19 +192,20 @@ bool Bot::connectAndRegister()
 	// Try to flush immediately once
 	flushOutbuf();
 
-	std::cout << "[bot] connected + sent PASS/NICK/USER as " << _nick << "\n";
+	LOG("[bot] connected + sent PASS/NICK/USER as " << _nick << "\n");
+	std::cout << "Trillian connected\n";
 	return true;
 }
 
 void Bot::handleLine(const std::string &line)
 {
 	_linesIn++;
-	std::cout << "[srv] " << line << "\n";
+	LOG("[srv] " << line << "\n");
 
 	IrcCommand cmd = IrcParser::parse(line);
 	if (cmd.cmd.empty())
 		return;
-	
+
 	//track joins
 	if (cmd.cmd == "JOIN" && cmd.params.size() >= 1)
 	{
@@ -239,7 +241,7 @@ void Bot::handleLine(const std::string &line)
 		return;
 	}
 
-	// After welcome, auto-join once 
+	// After welcome, auto-join once
 	if (cmd.cmd == "001" && !_autoJoined)
 	{
 		if (!_autoJoin.empty())
@@ -268,7 +270,7 @@ void Bot::handleLine(const std::string &line)
 		else
 			sendLine("PONG");
 
-		std::cout << "[bot] -> PONG\n";
+		LOG("[bot] -> PONG\n");
 		return;
 	}
 
@@ -374,7 +376,7 @@ void Bot::handlePrivmsg(const std::string &rawLine, const IrcCommand &cmd)
 	std::string msg = ltrim(cmd.params[1]);
 	if (msg.empty() || msg[0] != '!')
 		return;
-	
+
 	_commandsIn++;
 
 	//  for DMs and loop prevention.
@@ -506,7 +508,7 @@ void Bot::handlePrivmsg(const std::string &rawLine, const IrcCommand &cmd)
 			"I love deadlines. I love the whooshing noise they make as they go by.",
 			"One is never alone with a rubber duck.",
 			"The answer to the great question...of Life, the Universe and Everything...is...forty-two."
-			
+
 		};
 		int n = (int)(sizeof(q)/sizeof(q[0]));
 		replyMsg(replyTarget, "ok", fromNick, q[std::rand() % n]);
@@ -804,7 +806,7 @@ if (word == "!kick")
 			"I'm not an operator in " + chan + ". Give me op: MODE " + chan + " +o " + _nick);
 		return;
 	}
-	
+
 	sendLine("KICK " + chan + " " + nick2 + " :" + reason);
 	replyMsg(replyTarget, "ok", fromNick, "kicking " + nick2 + " (" + reason + ")");
 	return;
@@ -951,7 +953,7 @@ std::string Bot::fmtChat(const std::string &replyTarget, const std::string &kind
 			who = who + ":";
 	}
 
-	
+
 	if (!who.empty())
 		return std::string("\x02") + t.prefix + std::string("\x0F") + " " + tag + " " + who + " " + text;
 	return std::string("\x02") + t.prefix + std::string("\x0F") + " " + tag + " " + text;

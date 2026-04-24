@@ -6,7 +6,7 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/19 13:39:13 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/20 12:06:25 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/24 18:50:39 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -171,7 +171,7 @@ void Server::processLine(Client &cl, const std::string &line)
 void Server::tryRegister(Client &cl)
 {
 	LOG("[tryRegister] fd=" << cl.fd << " registered=" << cl.registered << " pass_ok=" << cl.pass_ok
-		<< " nick='" << cl.nick << "'" << " user='" << cl.user << "'"  << "\n";);
+		<< " nick='" << cl.nick << "'" << " user='" << cl.user << "'"  << "\n");
     if (cl.registered)
     {
         LOG("[tryRegister] already registered -> return\n");
@@ -201,6 +201,7 @@ void Server::tryRegister(Client &cl)
 
     cl.registered = true;
     LOG("[tryRegister] SUCCESS -> registered=true, sending 001\n");
+	std::cout << "New client registered, fd: " << cl.fd << " nick: " << cl.nick << std::endl;
 
     enqueueToClient(cl.fd, ":ircserv 001 " + cl.nick + " :Welcome to the Internet Relay Network " + cl.nick + "\r\n");
 }
@@ -291,6 +292,7 @@ void Server::quitCommand(Client &cl, const IrcCommand &cmd)
     int fd = cl.fd;
 
     std::string reason = "Client Quit";
+	std::cout << "Nick: " << cl.nick << ", fd: " << cl.fd << " has left\n";
     if (!cmd.params.empty() && !cmd.params[0].empty())
         reason = cmd.params[0];
     if (cl.nick.empty())
