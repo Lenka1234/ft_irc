@@ -1,13 +1,34 @@
-#include "../include/Server.hpp"
+/* ************************************************************************** */
+/*                                                                            */
+/*                                                        :::      ::::::::   */
+/*   Server.cpp                                         :+:      :+:    :+:   */
+/*                                                    +:+ +:+         +:+     */
+/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
+/*                                                +#+#+#+#+#+   +#+           */
+/*   Created: 2026/04/20 11:10:24 by lhusarov          #+#    #+#             */
+/*   Updated: 2026/04/20 11:18:54 by lhusarov         ###   ########.fr       */
+/*                                                                            */
+/* ************************************************************************** */
 
-static bool hasToken(const std::string &caps, const std::string &tok)
+#include "../include/Server.hpp"
+#include "../include/Logger.hpp"
+
+/*CAP utils*/
+static std::string stripLeadingColon(const std::string &s)
 {
-    std::istringstream iss(caps);
-    std::string w;
-    while (iss >> w)
-        if (w == tok)
-            return true;
-    return false;
+    if (!s.empty() && s[0] == ':')
+        return s.substr(1);
+    return s;
+}
+
+static std::vector<std::string> splitBySpace(const std::string &s)
+{
+    std::vector<std::string> out;
+    std::istringstream iss(s);
+    std::string token;
+    while (iss >> token)
+        out.push_back(token);
+    return out;
 }
 
 Server::Server(int port, const std::string &password)
@@ -17,30 +38,21 @@ Server::Server(int port, const std::string &password)
 
 Server::~Server()
 {
-	if (_server_fd >= 0)
-		close(_server_fd);
+	for (size_t i = 0; i < _pollFds.size(); ++i)
+	{
+		if (_pollFds[i].fd >= 0)
+			close(_pollFds[i].fd);
+	}
+
+    _pollFds.clear();
+    _state.clients.clear();
+    _state.channels.clear();
+
+    std::cout << "\nServer shut down cleanly\n";
 }
 
 /**
  * @brief Create and prepare the listening socket of the IRC server.
- *
- * This function performs the full socket setup needed before entering
- * the main poll() loop:
- * - creates a TCP socket with socket()
- * - enables SO_REUSEADDR so the port can be reused after restart
- * - switches the socket to non-blocking mode with fcntl()
- * - fills the server address structure
- * - binds the socket to INADDR_ANY and the configured port
- * - starts listening for incoming client connections
- *
- * After the listening socket is ready, it is inserted into _pollFds
- * as the first pollfd entry. This allows the main event loop to watch
- * the server socket for POLLIN events, which indicate that a new client
- * connection is waiting to be accepted.
- *
- * If any system call fails, the function prints an error message and
- * terminates the program.
- *
  * @note The listening socket is stored in _server_fd.
  * @note The socket is non-blocking, so accept() can be safely used
  *       inside the poll-driven event loop.
@@ -92,22 +104,17 @@ void Server::initSocket()
 
 	_pollFds.push_back(pfd);
 
-	std::cout << "Server listening on port " << _port << std::endl;
+	LOG("Server listening on port " << _port << "\n");
 }
 
 /**
  * @brief Main event loop of the IRC server.
- *
- * Uses poll() to monitor:
- * - readable sockets (POLLIN) for incoming data
- * - writable sockets (POLLOUT) when a client has pending output
- *
  * The loop accepts new clients, reads commands, and flushes
  * queued messages when sockets become writable.
  */
 void Server::start()
 {
-	while (true)
+	while (g_running)
 	{
 		_pollFds[0].events = POLLIN;
 		_pollFds[0].revents = 0;
@@ -171,21 +178,6 @@ void Server::start()
 
 /**
  * @brief Read incoming data from one client socket and process complete IRC lines.
- *
- * This function is called when poll() reports that a client socket is readable
- * (POLLIN). It performs one non-blocking recv() call, appends the received bytes
- * to the client's input buffer, and then asks the Framing helper to extract all
- * complete IRC messages terminated by "\r\n".
- *
- * The extracted lines are passed one by one to processLine(), which handles the
- * actual IRC command logic (such as PASS, NICK, USER, JOIN, PING, etc.).
- *
- * Behavior by recv() result:
- * - n > 0: new data was received and appended to the client's inbuf
- * - n == 0: the client closed the connection cleanly, so the client is removed
- * - n < 0: on EAGAIN/EWOULDBLOCK nothing is done; on other errors the client
- *   is removed
- *
  * @param fd File descriptor of the client socket that became readable.
  *
  * @note This function does not parse partial IRC commands directly. Partial
@@ -210,7 +202,7 @@ void Server::handleClient(int fd)
 	int n = recv(fd, buf, 512, 0);
 	if (n == 0)
 	{
-		std::cout << "Client disconnected fd=" << fd << "\n";
+		LOG("Client disconnected fd=" << fd << "\n");
 		removeClient(fd);
 		return;
 	}
@@ -237,22 +229,6 @@ void Server::handleClient(int fd)
 
 /**
  * @brief Accept all pending incoming client connections.
- *
- * This function is called when poll() reports that the server listening
- * socket is readable (POLLIN). A readable listening socket means that
- * at least one new client connection is waiting to be accepted.
- *
- * The function repeatedly calls accept() in a loop until no more pending
- * connections are available. Because the listening socket is non-blocking,
- * accept() will return EAGAIN or EWOULDBLOCK when the queue of pending
- * connections becomes empty.
- *
- * For each accepted client:
- * - the client socket is switched to non-blocking mode
- * - a new pollfd entry is added to _pollFds so poll() can monitor it
- * - a Client object is created and stored in ServerState::clients
- * - a simple welcome NOTICE is sent to confirm the connection
- *
  * @note Each client is identified by its socket file descriptor (fd),
  *       which is used as the key in the clients map.
  * @note The socket is configured as non-blocking so that recv() and send()
@@ -291,59 +267,27 @@ void Server::acceptClient()
 		_pollFds.push_back(pfd);
 
 		_state.clients.insert(std::make_pair(client_fd, Client(client_fd)));
-
-		std::cout << "New client connected fd=" << client_fd << "\n";
-
-		// const std::string hello = ":ircserv NOTICE * :connected\r\n";
-		// (void)send(client_fd, hello.c_str(), hello.size(), 0);
+		LOG("New client connected fd=" << client_fd);
 	}
 }
 
 /**
  * @brief Disconnect a client and clean up all server state related to it.
- *
- * This function is called whenever a client disconnects voluntarily,
- * encounters a socket error, or must be removed by the server.
- *
- * The cleanup process includes:
- * - removing the client from all channels where it is a member
- * - deleting channels that become empty after the client leaves
- * - closing the client socket
- * - removing the socket from the poll() monitoring list
- * - removing the Client object from ServerState::clients
- *
- * Channel membership is stored using the client's file descriptor as
- * the key, so the function iterates over all channels and removes that
- * descriptor from each membership map.
- *
- * If a channel becomes empty after removing the client, the channel
- * itself is erased from the server's channel list.
- *
  * @param fd File descriptor of the client to disconnect.
- *
- * @note The function must carefully manage iterators when removing
- *       channels during iteration to avoid invalidating the loop.
- * @note After this function returns, the client is fully removed from
- *       the server and will no longer appear in poll() or channel lists.
  */
 void Server::removeClient(int fd)
 {
-	// for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
-	// 	 it != _state.channels.end(); )
-	// {
-	// 	it->second.members.erase(fd);
+	for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
+		 it != _state.channels.end(); )
+	{
+		it->second.members.erase(fd);
 
-	// 	if (it->second.members.empty())
-	// 		_state.channels.erase(it++);
-	// 	else
-	// 		++it;
-	// }
-
-	//this line will behave the same and also cleanup invite
-	_state.removeClientFromAllChannels(fd);
-
+		if (it->second.members.empty())
+			_state.channels.erase(it++);
+		else
+			++it;
+	}
 	close(fd);
-
 	for (size_t i = 0; i < _pollFds.size(); ++i)
 	{
 		if (_pollFds[i].fd == fd)
@@ -352,16 +296,11 @@ void Server::removeClient(int fd)
 			break;
 		}
 	}
-
 	_state.clients.erase(fd);
 }
 
 /**
  * @brief Queue a message for a client without sending immediately.
- *
- * Appends the message to the client's output buffer. The data will
- * be sent later when poll() reports the socket as writable (POLLOUT).
- *
  * @param fd   File descriptor of the client socket.
  * @param msg  IRC message to send (must already include "\r\n").
  */
@@ -376,11 +315,6 @@ void Server::enqueueToClient(int fd, const std::string &msg)
 
 /**
  * @brief Try to send pending data from a client's output buffer.
- *
- * Uses non-blocking send(). Only the portion that the kernel accepts
- * is removed from the buffer. If the socket is not ready (EAGAIN /
- * EWOULDBLOCK), the function returns and poll() will retry later.
- *
  * @param fd  Client socket file descriptor.
  */
 void Server::flushClient(int fd)
@@ -409,51 +343,20 @@ void Server::flushClient(int fd)
 }
 /**
  * @brief Handle IRC CAP (capability negotiation) commands.
- *
- * Processes capability negotiation subcommands sent by IRC clients,
- * typically at connection startup. Supports a minimal subset of the
- * IRCv3 capability negotiation protocol, currently focused on the
- * "echo-message" capability.
- *
- * Supported subcommands:
- *
- *  - CAP LS
- *      Client requests the list of supported capabilities.
- *      The server replies with the available capability list
- *      (currently: "echo-message") and marks the client as
- *      being in capability negotiation mode.
- *
- *  - CAP REQ :echo-message
- *      Client requests to enable the "echo-message" capability.
- *      If supported, the server enables it for the client and
- *      replies with CAP ACK.
- *
- *  - CAP END
- *      Client signals the end of capability negotiation.
- *      The server clears the negotiation flag and attempts
- *      registration (tryRegister()) if all required fields
- *      (PASS, NICK, USER) are already set.
- *
- * This mechanism allows the server to adapt behavior depending
- * on client-supported features. For example, when "echo-message"
- * is enabled, the server sends private messages back to the sender
- * so the client can display its own outgoing messages consistently.
- *
  * @param cl   Reference to the client performing capability negotiation.
  * @param cmd  Parsed IRC command containing the CAP subcommand and parameters.
  */
-
-
 void Server::handleCap(Client &cl, const IrcCommand &cmd)
 {
     if (cmd.params.empty())
         return;
 
     std::string subcmd = cmd.params[0];
-	std::cout << "[CAP] echo-message enabled for fd=" << cl.fd << "\n";
+
     if (subcmd == "LS")
     {
         cl.capActive = true;
+        LOG("[CAP] LS from fd=" << cl.fd);
         enqueueToClient(cl.fd, ":ircserv CAP * LS :echo-message\r\n");
         return;
     }
@@ -465,15 +368,26 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
         if (cmd.params.size() < 2)
             return;
 
-        std::string caps = cmd.params[1];
+        std::string caps = stripLeadingColon(cmd.params[1]);
+        LOG("[CAP] REQ from fd=" << cl.fd << " caps=" << caps);
 
-		if (!caps.empty() && caps[0] == ':')
-			caps.erase(0, 1);
+        std::vector<std::string> requested = splitBySpace(caps);
+        bool supported = true;
+        bool enableEcho = false;
 
-        if (hasToken(caps, "echo-message"))
+        for (size_t i = 0; i < requested.size(); ++i)
         {
-            cl.capEchoMessage = true;
-            enqueueToClient(cl.fd, ":ircserv CAP * ACK :echo-message\r\n");
+            if (requested[i] == "echo-message")
+                enableEcho = true;
+            else
+                supported = false;
+        }
+
+        if (supported)
+        {
+            cl.capEchoMessage = enableEcho;
+            LOG("[CAP] echo-message enabled for fd=" << cl.fd);
+            enqueueToClient(cl.fd, ":ircserv CAP * ACK :" + caps + "\r\n");
         }
         else
         {
@@ -485,10 +399,12 @@ void Server::handleCap(Client &cl, const IrcCommand &cmd)
     if (subcmd == "END")
     {
         cl.capActive = false;
+        LOG("[CAP] END from fd=" << cl.fd);
         tryRegister(cl);
         return;
     }
 }
+
 
 
 

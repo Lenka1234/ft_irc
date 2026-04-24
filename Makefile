@@ -20,7 +20,9 @@ SRCS    := main.cpp \
            Server.cpp \
            Framing.cpp \
            ServerState.cpp \
-		   Commands.cpp \
+		   Commands_channel.cpp \
+		   Commands_dispatch.cpp \
+		   Commands_message.cpp \
 		   Channel.cpp \
 		   IrcParser.cpp
 
@@ -28,7 +30,8 @@ OBJS    := $(addprefix $(OBJDIR)/, $(SRCS:.cpp=.o))
 INC     := -I$(INCDIR)
 
 BOT_SRCS := main.cpp \
-            Bot.cpp
+            Bot.cpp \
+			Bot_utils.cpp
 
 BOT_OBJS := $(addprefix $(BOTOBJDIR)/, $(BOT_SRCS:.cpp=.o))
 

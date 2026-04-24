@@ -1,3 +1,15 @@
+/* ************************************************************************** */
+/*                                                                            */
+/*                                                        :::      ::::::::   */
+/*   Server.hpp                                         :+:      :+:    :+:   */
+/*                                                    +:+ +:+         +:+     */
+/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
+/*                                                +#+#+#+#+#+   +#+           */
+/*   Created: 2026/04/20 11:09:22 by lhusarov          #+#    #+#             */
+/*   Updated: 2026/04/20 11:09:24 by lhusarov         ###   ########.fr       */
+/*                                                                            */
+/* ************************************************************************** */
+
 #pragma once
 
 #include <string>
@@ -16,7 +28,9 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sstream>
+#include <signal.h>
 
+#include "Signal.hpp"
 #include "ServerState.hpp"
 #include "Framing.hpp"
 #include "IrcParser.hpp"

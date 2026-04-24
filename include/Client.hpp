@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Client.hpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
+/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:44:38 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/30 19:53:12 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/20 12:13:11 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -14,37 +14,36 @@
 #ifndef CLIENT_HPP
 # define CLIENT_HPP
 
-# include <string>   //for nick/user/buffers.
+# include <string>
 
-// A simple data container for one connected user.
 struct Client
 {
-    int fd;     //socket file descriptor for this client.
+    int fd;
 
-    bool pass_ok; // True if PASS was accepted (later: add password).
-    bool registered; // True once NICK + USER (and PASS) are valid.
+    bool pass_ok;
+    bool registered;
 
     bool capActive;
     bool capEchoMessage;
 
-    std::string nick; // Client nickname (NICK command).
-    std::string user; // Username/login (USER command).
-    std::string realname; // Realname field from USER command.
+    std::string nick;
+    std::string user;
+    std::string realname;
 
-    std::string inbuf; // INPUT BUFFER: stores partial bytes until we see "\r\n".
-    std::string outbuf; // OUTPUT BUFFER: queued bytes to send later (Week 2).
+    std::string inbuf;
+    std::string outbuf;
 
-    Client() // Default constructor: used when we create empty clients.
-        : fd(-1), // if no valid socket yet.
-          pass_ok(false),  // Not authenticated yet.
-          registered(false), // Not registered yet.
-          capActive(false),  //CAP
-          capEchoMessage(false) //CAP
+    Client()
+        : fd(-1),
+          pass_ok(false),
+          registered(false),
+          capActive(false),
+          capEchoMessage(false)
     {
     };
 
-    Client(int f) // when we accept() a new fd.
-        : fd(f), // Store the accepted socket.
+    Client(int f)
+        : fd(f),
           pass_ok(false),
           registered(false),
           capActive(false),

@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   ServerState.hpp                                    :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
+/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:45:08 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/03/13 16:36:27 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/20 12:15:28 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -14,29 +14,28 @@
 #ifndef SERVERSTATE_HPP
 # define SERVERSTATE_HPP
 
-# include <map>// For fd->Client and name->Channel maps.
-# include <string> // For channel names.
-# include "Client.hpp" 
-# include "Channel.hpp" 
+# include <map>
+# include <string>
+# include "Client.hpp"
+# include "Channel.hpp"
 
-struct ServerState// Holds everything the server knows.
+struct ServerState
 {
-    // All connected clients: fd -> Client.
-    std::map<int, Client> clients; 
-    std::map<std::string, Channel> channels;       
-    bool hasClient(int fd) const; //if fd exists in clients.
-    Client* getClient(int fd); // Returns pointer to Client or NULL.
-    Client*  findClientByNick(const std::string& nick);//scan clients for nick.
-    Channel* getChannel(const std::string& name);// return channel or NULL.
+    std::map<int, Client> clients;
+    std::map<std::string, Channel> channels;
+    bool hasClient(int fd) const;
+    Client* getClient(int fd);
+    Client*  findClientByNick(const std::string& nick);
+    Channel* getChannel(const std::string& name);
 
-    void removeClientFromAllChannels(int fd);// remove fd from every channel.
+    void removeClientFromAllChannels(int fd);
 
-    Channel& getOrCreateChannel(const std::string& name); //find channel or create it.
+    Channel& getOrCreateChannel(const std::string& name);
 
-    bool addMember(Channel& ch, int fd);// Add client to channel membership.
-    bool removeMember(Channel& ch, int fd);// Remove client from channel membership.
+    bool addMember(Channel& ch, int fd);
+    bool removeMember(Channel& ch, int fd);
 
-    bool setOperator(Channel& ch, int fd, bool value); // Set/unset operator flag.
+    bool setOperator(Channel& ch, int fd, bool value);
 };
 
-#endif 
+#endif
