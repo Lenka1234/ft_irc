@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Commands_channel.cpp                               :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
+/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/19 13:38:26 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/20 12:09:15 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/26 19:02:36 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -24,6 +24,25 @@ static std::string makePrefix(const Client &cl)
 static bool isMember(Channel &ch, int fd)
 {
     return ch.members.find(fd) != ch.members.end();
+}
+
+static bool isLastOperator(Channel &ch, int leavingFd)
+{
+    // leavingFd must be an operator for this to matter
+    std::map<int, ChannelMember>::iterator it = ch.members.find(leavingFd);
+    if (it == ch.members.end() || !it->second.is_operator)
+        return false;
+
+    // If there is ANY other operator, then they are NOT the last operator
+    for (std::map<int, ChannelMember>::iterator jt = ch.members.begin();
+         jt != ch.members.end(); ++jt)
+    {
+        if (jt->first == leavingFd)
+            continue;
+        if (jt->second.is_operator)
+            return false;
+    }
+    return true; // no other ops found
 }
 
 static bool isOp(Channel &ch, int fd)
@@ -148,6 +167,15 @@ void Server::partCommand(Client &cl, const IrcCommand &cmd)
 
         if (!requireMember(cl, *ch))
             continue;
+
+        // if leaving user is the LAST operator and channel would remain non-empty,
+        // refuse the PART until they hand off operator to someone else.
+        if (isLastOperator(*ch, cl.fd) && ch->members.size() > 1)
+        {
+            enqueueToClient(cl.fd, makeNumeric(cl, 482, ch->name + " :Choose a new operator before leaving (MODE " +
+                         ch->name + " +o <nick>)"));
+            return;
+        }
 
         std::string msg = ":" + cl.nick + "!" + cl.user + "@localhost PART " + ch->name;
         if (!partMsg.empty())

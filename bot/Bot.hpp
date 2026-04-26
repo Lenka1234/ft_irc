@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:49:17 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/19 13:52:10 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/26 13:47:28 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -19,6 +19,7 @@
 #include "IrcParser.hpp"
 #include <set>
 #include <ctime>
+#include <csignal>
 
 
 class Bot
@@ -29,10 +30,15 @@ public:
 
     ~Bot();
 
+    void requestStop();
+    void gracefulShutdown(const std::string &reason);
+
     bool connectAndRegister();
     void run();
 
+
 private:
+    static volatile sig_atomic_t _stopFlag;    
     struct Theme {
         std::string name;
         std::string prefix;  // e.g. "⚡ Trillian-Astra ⚡"
@@ -107,6 +113,10 @@ private:
 
     Bot(const Bot &);
     //Bot &operator=(const Bot &);
+
+    std::map<std::string, std::set<std::string> > _membersByChan;
+
+    void handoffOperatorsIfNeeded(const std::string &reason);
 
     bool connectSocket();
     //bool sendAll(const std::string &s);

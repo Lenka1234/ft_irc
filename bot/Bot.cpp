@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Bot.cpp                                            :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
+/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:53:44 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/24 17:29:45 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/26 14:11:26 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -14,7 +14,7 @@
 #include "Bot.hpp"
 #include "Bot_utils.hpp"
 
-#include <cerrno>
+//#include <cerrno>
 #include <cstring>
 #include <iostream>
 #include <sstream>
@@ -95,82 +95,73 @@ Bot::~Bot()
 
 bool Bot::connectSocket()
 {
-	// Resolve host with getaddrinfo (IPv4)
-	struct addrinfo hints;
-	std::memset(&hints, 0, sizeof(hints));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo hints;
+    std::memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
 
-	std::ostringstream ps;
-	ps << _port;
+    std::ostringstream ps;
+    ps << _port;
 
-	struct addrinfo *res = 0;
-	int rc = getaddrinfo(_host.c_str(), ps.str().c_str(), &hints, &res);
-	if (rc != 0 || !res)
-	{
-		std::cerr << "getaddrinfo failed: " << gai_strerror(rc) << "\n";
-		return false;
-	}
+    struct addrinfo *res = 0;
+    int rc = getaddrinfo(_host.c_str(), ps.str().c_str(), &hints, &res);
+    if (rc != 0 || !res)
+    {
+        std::cerr << "getaddrinfo failed: " << gai_strerror(rc) << "\n";
+        return false;
+    }
 
-	_fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-	if (_fd < 0)
-	{
-		std::cerr << "socket failed: " << std::strerror(errno) << "\n";
-		freeaddrinfo(res);
-		return false;
-	}
+    _fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (_fd < 0)
+    {
+        std::cerr << "socket failed\n";
+        freeaddrinfo(res);
+        return false;
+    }
 
-	if (connect(_fd, res->ai_addr, res->ai_addrlen) < 0)
-	{
-		std::cerr << "connect failed: " << std::strerror(errno) << "\n";
-		freeaddrinfo(res);
-		close(_fd);
-		_fd = -1;
-		return false;
-	}
+    if (connect(_fd, res->ai_addr, res->ai_addrlen) < 0)
+    {
+        std::cerr << "connect failed\n";
+        freeaddrinfo(res);
+        close(_fd);
+        _fd = -1;
+        return false;
+    }
 
-	freeaddrinfo(res);
-
-	// // Non-blocking is nicer for poll loops
-	// if (fcntl(_fd, F_SETFL, O_NONBLOCK) < 0)
-	// {
-	// 	std::cerr << "fcntl(O_NONBLOCK) failed: " << std::strerror(errno) << "\n";
-	// 	close(_fd);
-	// 	_fd = -1;
-	// 	return false;
-	// }
-
-	return true;
+    freeaddrinfo(res);
+    return true;
 }
 
 void Bot::sendLine(const std::string &line)
 {
-	// Ensure IRC line ending
-	if (line.size() >= 2 && line[line.size() - 2] == '\r' && line[line.size() - 1] == '\n')
-		_outbuf += line;
-	else
-		_outbuf += line + "\r\n";
+    if (_fd < 0)
+        return;
 
-	flushOutbuf();
+    if (line.size() >= 2 && line[line.size() - 2] == '\r' && line[line.size() - 1] == '\n')
+        _outbuf += line;
+    else
+        _outbuf += line + "\r\n";
+
+    flushOutbuf();
 }
 
 void Bot::flushOutbuf()
 {
-    while (!_outbuf.empty())
+    while (!_outbuf.empty() && _fd >= 0)
     {
         ssize_t n = send(_fd, _outbuf.c_str(), _outbuf.size(), 0);
-        if (n < 0)
-        {
-            if (errno == EINTR)
-                continue;
 
-            std::cerr << "send failed: " << std::strerror(errno) << "\n";
+        if (n <= 0)
+        {
+            // If we're stopping, don't treat as an error.
+            if (_stopFlag)
+                return;
+
+            std::cerr << "send failed\n";
             close(_fd);
             _fd = -1;
             return;
         }
-        if (n == 0)
-            return;
 
         _outbuf.erase(0, (std::size_t)n);
     }
@@ -1020,21 +1011,36 @@ std::string Bot::timeString() const
 
 void Bot::run()
 {
+    char buf[1024];
+
     while (_fd >= 0)
     {
-        char buf[1024];
+        // If SIGINT/SIGTERM requested stop, quit cleanly.
+        if (_stopFlag)
+        {
+            gracefulShutdown("Ctrl+C");
+            break;
+        }
 
         ssize_t n = recv(_fd, buf, sizeof(buf), 0); // BLOCKING
+
         if (n == 0)
         {
             std::cerr << "[bot] server closed connection\n";
             break;
         }
+
         if (n < 0)
         {
-            if (errno == EINTR)
-                continue;
-            std::cerr << "recv failed: " << std::strerror(errno) << "\n";
+            // If recv got interrupted by our signal, stop cleanly.
+            if (_stopFlag)
+            {
+                gracefulShutdown("Ctrl+C");
+                break;
+            }
+
+            // Otherwise treat as real recv failure (no errno details).
+            std::cerr << "recv failed\n";
             break;
         }
 
@@ -1044,8 +1050,6 @@ void Bot::run()
         for (std::size_t i = 0; i < lines.size(); ++i)
             handleLine(lines[i]);
 
-        // Usually empty because sendLine() flushes immediately,
-        // but safe to keep:
         flushOutbuf();
     }
 

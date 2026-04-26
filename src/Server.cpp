@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Server.cpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
+/*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/20 11:10:24 by lhusarov          #+#    #+#             */
-/*   Updated: 2026/04/24 18:41:54 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/26 19:02:39 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -275,28 +275,47 @@ void Server::acceptClient()
  * @brief Disconnect a client and clean up all server state related to it.
  * @param fd File descriptor of the client to disconnect.
  */
+// void Server::removeClient(int fd)
+// {
+// 	for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
+// 		 it != _state.channels.end(); )
+// 	{
+// 		it->second.members.erase(fd);
+
+// 		if (it->second.members.empty())
+// 			_state.channels.erase(it++);
+// 		else
+// 			++it;
+// 	}
+// 	close(fd);
+// 	for (size_t i = 0; i < _pollFds.size(); ++i)
+// 	{
+// 		if (_pollFds[i].fd == fd)
+// 		{
+// 			_pollFds.erase(_pollFds.begin() + i);
+// 			break;
+// 		}
+// 	}
+// 	_state.clients.erase(fd);
+// }
+
 void Server::removeClient(int fd)
 {
-	for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
-		 it != _state.channels.end(); )
-	{
-		it->second.members.erase(fd);
+    // one cleanup path:
+    _state.removeClientFromAllChannels(fd);
 
-		if (it->second.members.empty())
-			_state.channels.erase(it++);
-		else
-			++it;
-	}
-	close(fd);
-	for (size_t i = 0; i < _pollFds.size(); ++i)
-	{
-		if (_pollFds[i].fd == fd)
-		{
-			_pollFds.erase(_pollFds.begin() + i);
-			break;
-		}
-	}
-	_state.clients.erase(fd);
+    close(fd);
+
+    for (size_t i = 0; i < _pollFds.size(); ++i)
+    {
+        if (_pollFds[i].fd == fd)
+        {
+            _pollFds.erase(_pollFds.begin() + i);
+            break;
+        }
+    }
+
+    _state.clients.erase(fd);
 }
 
 /**
