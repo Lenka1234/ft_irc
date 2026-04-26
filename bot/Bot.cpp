@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:53:44 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/26 14:11:26 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/26 19:53:25 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -31,6 +31,8 @@
 #include "../include/Framing.hpp"
 #include "../include/IrcParser.hpp"
 #include "../include/Logger.hpp"
+
+volatile sig_atomic_t Bot::_stopFlag = 0;
 
 Bot::Bot(const std::string &host, int port, const std::string &password, const std::string &nick)
 : _host(host), _port(port), _password(password), _nick(nick), _fd(-1), _inbuf(""), _autoJoin("#t"), _autoJoined(false)
@@ -93,6 +95,11 @@ Bot::~Bot()
 		close(_fd);
 }
 
+void Bot::requestStop() 
+{ 
+	_stopFlag = 1; 
+}
+
 bool Bot::connectSocket()
 {
     struct addrinfo hints;
@@ -107,21 +114,22 @@ bool Bot::connectSocket()
     int rc = getaddrinfo(_host.c_str(), ps.str().c_str(), &hints, &res);
     if (rc != 0 || !res)
     {
-        std::cerr << "getaddrinfo failed: " << gai_strerror(rc) << "\n";
+        LOG("getaddrinfo failed: " << gai_strerror(rc) << "\n");
         return false;
     }
 
     _fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (_fd < 0)
     {
-        std::cerr << "socket failed\n";
+        LOG("socket failed\n");
         freeaddrinfo(res);
+        _fd = -1;
         return false;
     }
 
     if (connect(_fd, res->ai_addr, res->ai_addrlen) < 0)
     {
-        std::cerr << "connect failed\n";
+        LOG("connect failed\n");
         freeaddrinfo(res);
         close(_fd);
         _fd = -1;
@@ -147,22 +155,17 @@ void Bot::sendLine(const std::string &line)
 
 void Bot::flushOutbuf()
 {
-    while (!_outbuf.empty() && _fd >= 0)
+    while (_fd >= 0 && !_outbuf.empty())
     {
         ssize_t n = send(_fd, _outbuf.c_str(), _outbuf.size(), 0);
-
         if (n <= 0)
         {
-            // If we're stopping, don't treat as an error.
-            if (_stopFlag)
-                return;
-
-            std::cerr << "send failed\n";
+            LOG("send failed or connection closed\n");
             close(_fd);
             _fd = -1;
+            _outbuf.clear();
             return;
         }
-
         _outbuf.erase(0, (std::size_t)n);
     }
 }
@@ -206,7 +209,10 @@ void Bot::handleLine(const std::string &line)
 		if (!chan.empty() && chan[0] == '#')
 		{
 			if (fromNick == _nick)
+			{
 				_joined.insert(chan);
+				sendLine("NAMES " + chan);
+			}
 
 			// welcome others if enabled and we are in the channel
 			std::map<std::string,bool>::iterator wit = _welcomeByChannel.find(chan);
@@ -286,6 +292,9 @@ void Bot::handleLine(const std::string &line)
 	if (cmd.cmd == "366")
 	{
 		std::string chan;
+		std::set<std::string> members;
+		std::set<std::string> ops;
+		
 		for (size_t i = 0; i < cmd.params.size(); ++i)
 			if (!cmd.params[i].empty() && cmd.params[i][0] == '#')
 			chan = cmd.params[i];
@@ -297,13 +306,28 @@ void Bot::handleLine(const std::string &line)
 		std::string all = _namesBuf[chan]; _namesBuf.erase(chan);
 
 		std::vector<std::string> toks = splitWords(all);
-		std::set<std::string> ops;
+		
 		for (size_t i = 0; i < toks.size(); ++i)
 		{
-			if (!toks[i].empty() && toks[i][0] == '@')
-			ops.insert(toks[i].substr(1));
+			std::string s = toks[i];
+    		if (s.empty())
+        		continue;
+
+    		if (s[0] == '@')
+    		{
+        		std::string n = s.substr(1);
+        		ops.insert(n);
+        		members.insert(n);
+    		}
+    		else
+    		{
+        		if (s[0] == '+')
+            		s = s.substr(1);
+        		members.insert(s);
+    		}
 		}
 		_opsByChan[chan] = ops;
+		_membersByChan[chan] = members;
 
 		// Reply if someone requested
 		std::map<std::string,std::string>::iterator pit = _pendingNamesReplyTo.find(chan);
@@ -356,6 +380,70 @@ bool Bot::isRequesterOp(const std::string &chan, const std::string &nick) const
 	return it->second.find(nick) != it->second.end();
 }
 
+void Bot::handoffOperatorsIfNeeded(const std::string &reason)
+{
+    (void)reason;
+
+    for (std::set<std::string>::iterator it = _joined.begin();
+         it != _joined.end(); ++it)
+    {
+        const std::string &chan = *it;
+
+        // must know ops + members
+        std::map<std::string, std::set<std::string> >::iterator opIt = _opsByChan.find(chan);
+        std::map<std::string, std::set<std::string> >::iterator memIt = _membersByChan.find(chan);
+        if (opIt == _opsByChan.end() || memIt == _membersByChan.end())
+            continue;
+
+        // bot must be op
+        if (opIt->second.find(_nick) == opIt->second.end())
+            continue;
+
+        // if there is another op besides bot, no need
+        bool otherOp = false;
+        for (std::set<std::string>::iterator o = opIt->second.begin();
+             o != opIt->second.end(); ++o)
+        {
+            if (*o != _nick)
+            {
+                otherOp = true;
+                break;
+            }
+        }
+        if (otherOp)
+            continue;
+
+        // pick first human member
+        std::string pick = "";
+        for (std::set<std::string>::iterator m = memIt->second.begin();
+             m != memIt->second.end(); ++m)
+        {
+            if (*m != _nick)
+            {
+                pick = *m;
+                break;
+            }
+        }
+        if (pick.empty())
+            continue;
+
+        // give op
+        sendLine("MODE " + chan + " +o " + pick);
+
+        // optional “real IRC-ish” broadcast you asked for
+        replyMsg(chan, "ok", "", "handing off operator to " + pick + " before I leave ✦");
+
+        // update our local cache immediately
+        opIt->second.insert(pick);
+    }
+}
+
+void Bot::gracefulShutdown(const std::string &reason)
+{
+    handoffOperatorsIfNeeded(reason);
+    sendLine("QUIT :" + reason);
+    if (_fd >= 0) { close(_fd); _fd = -1; }
+}
 
 void Bot::handlePrivmsg(const std::string &rawLine, const IrcCommand &cmd)
 {
@@ -1011,38 +1099,13 @@ std::string Bot::timeString() const
 
 void Bot::run()
 {
-    char buf[1024];
-
-    while (_fd >= 0)
+    while (_fd >= 0 && !Bot::_stopFlag)
     {
-        // If SIGINT/SIGTERM requested stop, quit cleanly.
-        if (_stopFlag)
-        {
-            gracefulShutdown("Ctrl+C");
-            break;
-        }
-
+        char buf[1024];
         ssize_t n = recv(_fd, buf, sizeof(buf), 0); // BLOCKING
 
-        if (n == 0)
-        {
-            std::cerr << "[bot] server closed connection\n";
+        if (n <= 0)
             break;
-        }
-
-        if (n < 0)
-        {
-            // If recv got interrupted by our signal, stop cleanly.
-            if (_stopFlag)
-            {
-                gracefulShutdown("Ctrl+C");
-                break;
-            }
-
-            // Otherwise treat as real recv failure (no errno details).
-            std::cerr << "recv failed\n";
-            break;
-        }
 
         _inbuf.append(buf, (std::size_t)n);
 
@@ -1050,9 +1113,17 @@ void Bot::run()
         for (std::size_t i = 0; i < lines.size(); ++i)
             handleLine(lines[i]);
 
-        flushOutbuf();
+        flushOutbuf(); // usually empty because sendLine() flushes
     }
 
+    // If we got here because of Ctrl+C, try to QUIT cleanly
+    if (Bot::_stopFlag && _fd >= 0)
+    {
+        gracefulShutdown("Ctrl+C");
+        return;
+    }
+
+    // Otherwise just close
     if (_fd >= 0)
     {
         close(_fd);

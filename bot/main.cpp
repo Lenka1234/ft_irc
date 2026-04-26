@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:48:25 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/26 18:32:23 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/26 19:35:31 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -37,7 +37,6 @@ static void install_signal(int sig)
         std::cerr << "sigaction failed for signal " << sig << "\n";
 }
 
-
 int main(int argc, char **argv)
 {
     if (argc < 4 || argc > 5)
@@ -62,11 +61,11 @@ int main(int argc, char **argv)
 
     install_signal(SIGINT);
     install_signal(SIGTERM);
-    
+
     if (!bot.connectAndRegister())
         return 1;
 
-    bot.run(); // main loop: read, frame, parse, PING->PONG
+    bot.run();
     g_bot = 0;
     return 0;
 }
