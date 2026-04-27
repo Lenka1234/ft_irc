@@ -6,7 +6,7 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:53:44 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/24 17:29:45 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/24 19:10:59 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -31,6 +31,7 @@
 #include "../include/Framing.hpp"
 #include "../include/IrcParser.hpp"
 #include "../include/Logger.hpp"
+#include "../include/Server.hpp"
 
 Bot::Bot(const std::string &host, int port, const std::string &password, const std::string &nick)
 : _host(host), _port(port), _password(password), _nick(nick), _fd(-1), _inbuf(""), _autoJoin("#t"), _autoJoined(false)
@@ -1051,7 +1052,8 @@ void Bot::run()
 
     if (_fd >= 0)
     {
-        close(_fd);
+        //Server::quitCommand(cl, cmd);
+		close(_fd);
         _fd = -1;
     }
 }

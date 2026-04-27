@@ -6,7 +6,7 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/20 11:10:24 by lhusarov          #+#    #+#             */
-/*   Updated: 2026/04/24 18:41:54 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/27 12:44:37 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -208,8 +208,8 @@ void Server::handleClient(int fd)
 	}
 	if (n < 0)
 	{
-		if (errno == EAGAIN || errno == EWOULDBLOCK)
-			return;
+		//if (errno == EAGAIN || errno == EWOULDBLOCK)
+		//	return;
 
 		std::cerr << "recv error fd=" << fd << ": " << strerror(errno) << "\n";
 		removeClient(fd);
@@ -247,8 +247,8 @@ void Server::acceptClient()
 		int client_fd = accept(_server_fd, (struct sockaddr *)&clientAddr, &len);
 		if (client_fd < 0)
 		{
-			if (errno == EAGAIN || errno == EWOULDBLOCK)
-				break;
+			//if (errno == EAGAIN || errno == EWOULDBLOCK)
+			//	break;
 			std::cerr << "accept failed: " << strerror(errno) << "\n";
 			break;
 		}
@@ -329,8 +329,8 @@ void Server::flushClient(int fd)
 	ssize_t sent = send(fd, cl->outbuf.c_str(), cl->outbuf.size(), 0);
 	if (sent < 0)
 	{
-		if (errno == EAGAIN || errno == EWOULDBLOCK)
-			return;
+		//if (errno == EAGAIN || errno == EWOULDBLOCK)
+		//	return;
 		std::cerr << "send error fd=" << fd << ": " << strerror(errno) << "\n";
 		removeClient(fd);
 		return;
