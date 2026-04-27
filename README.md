@@ -1,4 +1,4 @@
-This project has been created as part of the 42 curriculum by Afajnoro and Lhusarov
+*This project has been created as part of the 42 curriculum by Afajnoro and Lhusarov*
 
 ### Description
 This project is about developing a basic Internet Relay Chat (IRC) server using the C++ 98 standart. We are not developing client.
@@ -110,8 +110,27 @@ Example:
 /server add local 127.0.0.1/6667
 ```
 
+### Connect from another computer
+
+At school, you can check your IP address using:
+
+```bash
+ip a
+```
+For a local wired connection, look for the ethernet interface, for example:
+
+```text
+enp0s31f6
+```
+Find its IPv4 address (e.g. 192.168.x.x).
+Then you can connect from another computer in the same network using:
+
+```bash
+/server add <name> <IPv4 address/<port>>
+```
 ---
-#### Disable TLS (SSL)
+
+### Disable ssl
 
 Our server does not use SSL, so it must be turned off:
 

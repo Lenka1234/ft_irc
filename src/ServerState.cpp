@@ -6,7 +6,7 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/03/04 19:45:35 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/20 11:21:31 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/27 14:54:26 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -38,6 +38,7 @@ Client* ServerState::getClient(int fd)
         return NULL;
     return &it->second;
 }
+
 Client* ServerState::findClientByNick(const std::string& nick)
 {
     for (std::map<int, Client>::iterator it = clients.begin(); it != clients.end(); ++it)

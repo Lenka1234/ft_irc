@@ -6,11 +6,12 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/20 11:09:40 by lhusarov          #+#    #+#             */
-/*   Updated: 2026/04/20 11:27:36 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/27 15:16:38 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 #include "../include/Server.hpp"
+#include "../include/Logger.hpp"
 
 /**
  * @brief Handle the IRC JOIN command for a client.
@@ -91,23 +92,25 @@ void Server::handleJoin(Client &cl, const std::string &line)
 void Server::sendNamesReply(Client &cl, Channel &ch)
 {
 	std::string names;
-
+	LOG("[NAMES] channel=" << ch.name
+              << " members.size=" << ch.members.size()
+              << "\n");
 	for (std::map<int, ChannelMember>::iterator it = ch.members.begin();
 		 it != ch.members.end(); ++it)
 	{
 		Client *member = _state.getClient(it->first);
 		if (!member)
 			continue;
-
+		LOG("[NAMES] fd=" << it->first
+                  << " client_exists=" << (member != NULL) << std::endl;);
+		if (member)
+            LOG(" nick=" << member->nick << std::endl);
 		if (!names.empty())
 			names += " ";
-
 		if (it->second.is_operator)
 			names += "@";
-
 		names += member->nick;
 	}
-
 	enqueueToClient(cl.fd, ":ircserv 353 " + cl.nick + " = " + ch.name + " :" + names + "\r\n");
 	enqueueToClient(cl.fd, ":ircserv 366 " + cl.nick + " " + ch.name + " :End of /NAMES list.\r\n");
 }

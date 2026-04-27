@@ -6,7 +6,7 @@
 /*   By: lhusarov <lhusarov@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/20 11:10:24 by lhusarov          #+#    #+#             */
-/*   Updated: 2026/04/27 12:44:37 by lhusarov         ###   ########.fr       */
+/*   Updated: 2026/04/27 15:40:54 by lhusarov         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -208,9 +208,6 @@ void Server::handleClient(int fd)
 	}
 	if (n < 0)
 	{
-		//if (errno == EAGAIN || errno == EWOULDBLOCK)
-		//	return;
-
 		std::cerr << "recv error fd=" << fd << ": " << strerror(errno) << "\n";
 		removeClient(fd);
 		return;
@@ -246,12 +243,7 @@ void Server::acceptClient()
 
 		int client_fd = accept(_server_fd, (struct sockaddr *)&clientAddr, &len);
 		if (client_fd < 0)
-		{
-			//if (errno == EAGAIN || errno == EWOULDBLOCK)
-			//	break;
-			std::cerr << "accept failed: " << strerror(errno) << "\n";
 			break;
-		}
 
 		if (fcntl(client_fd, F_SETFL, O_NONBLOCK) < 0)
 		{
@@ -277,27 +269,44 @@ void Server::acceptClient()
  */
 void Server::removeClient(int fd)
 {
-	for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
-		 it != _state.channels.end(); )
-	{
-		it->second.members.erase(fd);
+    Client *cl = _state.getClient(fd);
 
-		if (it->second.members.empty())
-			_state.channels.erase(it++);
-		else
-			++it;
-	}
-	close(fd);
-	for (size_t i = 0; i < _pollFds.size(); ++i)
-	{
-		if (_pollFds[i].fd == fd)
-		{
-			_pollFds.erase(_pollFds.begin() + i);
-			break;
-		}
-	}
-	_state.clients.erase(fd);
+    if (cl && !cl->nick.empty())
+    {
+        std::string msg = ":" + cl->nick + "!" + cl->user +
+                          "@localhost QUIT :Client disconnected\r\n";
+
+        for (std::map<std::string, Channel>::iterator it = _state.channels.begin();
+             it != _state.channels.end(); ++it)
+        {
+            if (it->second.members.find(fd) == it->second.members.end())
+                continue;
+
+            for (std::map<int, ChannelMember>::iterator mit = it->second.members.begin();
+                 mit != it->second.members.end(); ++mit)
+            {
+                if (mit->first != fd)
+                    enqueueToClient(mit->first, msg);
+            }
+        }
+    }
+
+    _state.removeClientFromAllChannels(fd);
+
+    close(fd);
+
+    for (size_t i = 0; i < _pollFds.size(); ++i)
+    {
+        if (_pollFds[i].fd == fd)
+        {
+            _pollFds.erase(_pollFds.begin() + i);
+            break;
+        }
+    }
+
+    _state.clients.erase(fd);
 }
+
 
 /**
  * @brief Queue a message for a client without sending immediately.
@@ -329,8 +338,6 @@ void Server::flushClient(int fd)
 	ssize_t sent = send(fd, cl->outbuf.c_str(), cl->outbuf.size(), 0);
 	if (sent < 0)
 	{
-		//if (errno == EAGAIN || errno == EWOULDBLOCK)
-		//	return;
 		std::cerr << "send error fd=" << fd << ": " << strerror(errno) << "\n";
 		removeClient(fd);
 		return;
