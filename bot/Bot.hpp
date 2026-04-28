@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:49:17 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/26 13:47:28 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/28 09:29:28 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -115,6 +115,14 @@ private:
     //Bot &operator=(const Bot &);
 
     std::map<std::string, std::set<std::string> > _membersByChan;
+
+    // join-triggered auto-op: remember who just joined and might need op
+    std::map<std::string, std::string> _pendingAutoOpNickByChan;
+
+    // helpers
+    bool botIsOnlyOpIn(const std::string &chan) const;
+    void scheduleAutoOpOnJoin(const std::string &chan, const std::string &joinerNick);
+    void tryAutoOpAfterNames(const std::string &chan);
 
     void handoffOperatorsIfNeeded(const std::string &reason);
 

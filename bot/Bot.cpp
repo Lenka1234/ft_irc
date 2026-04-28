@@ -6,7 +6,7 @@
 /*   By: afajnoro <afajnoro@student.42prague.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/04/14 13:53:44 by afajnoro          #+#    #+#             */
-/*   Updated: 2026/04/26 19:53:25 by afajnoro         ###   ########.fr       */
+/*   Updated: 2026/04/28 09:40:41 by afajnoro         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -114,22 +114,21 @@ bool Bot::connectSocket()
     int rc = getaddrinfo(_host.c_str(), ps.str().c_str(), &hints, &res);
     if (rc != 0 || !res)
     {
-        LOG("getaddrinfo failed: " << gai_strerror(rc) << "\n");
+        std::cerr << "getaddrinfo failed: " << gai_strerror(rc) << "\n";
         return false;
     }
 
     _fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (_fd < 0)
     {
-        LOG("socket failed\n");
+        std::cerr << "socket failed\n";
         freeaddrinfo(res);
-        _fd = -1;
         return false;
     }
 
     if (connect(_fd, res->ai_addr, res->ai_addrlen) < 0)
     {
-        LOG("connect failed\n");
+        std::cerr << "connect failed\n";
         freeaddrinfo(res);
         close(_fd);
         _fd = -1;
@@ -160,7 +159,7 @@ void Bot::flushOutbuf()
         ssize_t n = send(_fd, _outbuf.c_str(), _outbuf.size(), 0);
         if (n <= 0)
         {
-            LOG("send failed or connection closed\n");
+            std::cerr << "send failed\n";
             close(_fd);
             _fd = -1;
             _outbuf.clear();
@@ -234,6 +233,11 @@ void Bot::handleLine(const std::string &line)
 					_repliesOut++;
 				}
 			}
+			if (fromNick != _nick && _joined.find(chan) != _joined.end())
+			{
+    			scheduleAutoOpOnJoin(chan, fromNick);
+			}
+
 		}
 		return;
 	}
@@ -329,6 +333,8 @@ void Bot::handleLine(const std::string &line)
 		_opsByChan[chan] = ops;
 		_membersByChan[chan] = members;
 
+		tryAutoOpAfterNames(chan);
+
 		// Reply if someone requested
 		std::map<std::string,std::string>::iterator pit = _pendingNamesReplyTo.find(chan);
 		if (pit != _pendingNamesReplyTo.end())
@@ -378,6 +384,61 @@ bool Bot::isRequesterOp(const std::string &chan, const std::string &nick) const
 	if (it == _opsByChan.end())
 		return false;
 	return it->second.find(nick) != it->second.end();
+}
+
+bool Bot::botIsOnlyOpIn(const std::string &chan) const
+{
+    std::map<std::string, std::set<std::string> >::const_iterator it = _opsByChan.find(chan);
+    if (it == _opsByChan.end())
+        return false;
+
+    const std::set<std::string> &ops = it->second;
+    return (ops.size() == 1 && ops.find(_nick) != ops.end());
+}
+
+void Bot::scheduleAutoOpOnJoin(const std::string &chan, const std::string &joinerNick)
+{
+    // Record the latest joiner (good enough; only matters when bot is sole op)
+    _pendingAutoOpNickByChan[chan] = joinerNick;
+
+    // Refresh caches: ops + members come from NAMES (353/366).
+    sendLine("NAMES " + chan);
+}
+
+void Bot::tryAutoOpAfterNames(const std::string &chan)
+{
+    std::map<std::string, std::string>::iterator pit = _pendingAutoOpNickByChan.find(chan);
+    if (pit == _pendingAutoOpNickByChan.end())
+        return;
+
+    const std::string joiner = pit->second;
+
+    // We only do this if bot is the ONLY operator.
+    if (!botIsOnlyOpIn(chan))
+        return;
+
+    // Must also be a member (from NAMES)
+    std::map<std::string, std::set<std::string> >::iterator mit = _membersByChan.find(chan);
+    if (mit == _membersByChan.end())
+        return;
+
+    if (mit->second.find(joiner) == mit->second.end())
+        return;
+
+    if (joiner == _nick)
+        return;
+
+    // Promote joiner
+    sendLine("MODE " + chan + " +o " + joiner);
+
+    // Optional “real IRC-ish” note (safe; you can delete if you want silent)
+    replyMsg(chan, "ok", "", "handing off operator to " + joiner + " ✦");
+
+    // Update local cache so !op / !invite checks work immediately
+    _opsByChan[chan].insert(joiner);
+
+    // Done for this joiner
+    _pendingAutoOpNickByChan.erase(pit);
 }
 
 void Bot::handoffOperatorsIfNeeded(const std::string &reason)
@@ -939,8 +1000,11 @@ if (word == "!op")
 
 	if (!isRequesterOp(chan, fromNick))
 	{
-		replyMsg(replyTarget, "err", fromNick, "op-only command (run !names if op list unknown)");
-		return;
+		if (!(botIsOnlyOpIn(chan) && fromNick == nick2))
+    	{
+        	replyMsg(replyTarget, "err", fromNick, "op-only command (run !names if op list unknown)");
+        	return;
+    	}
 	}
 
 	if (!isRequesterOp(chan, _nick))
@@ -1104,8 +1168,21 @@ void Bot::run()
         char buf[1024];
         ssize_t n = recv(_fd, buf, sizeof(buf), 0); // BLOCKING
 
-        if (n <= 0)
+		if (n == 0)
+        {
+            std::cerr << "[bot] server closed connection\n";
             break;
+        }
+
+        if (n < 0)
+        {
+            // Ctrl+C happened, stop flag is set -> exit cleanly
+            if (Bot::_stopFlag)
+                break;
+
+            std::cerr << "recv failed\n";
+            break;
+        }
 
         _inbuf.append(buf, (std::size_t)n);
 
@@ -1113,17 +1190,17 @@ void Bot::run()
         for (std::size_t i = 0; i < lines.size(); ++i)
             handleLine(lines[i]);
 
-        flushOutbuf(); // usually empty because sendLine() flushes
+		flushOutbuf(); // usually empty because sendLine() flushes
     }
 
-    // If we got here because of Ctrl+C, try to QUIT cleanly
+    // if we got here because of Ctrl+C, try to QUIT cleanly
     if (Bot::_stopFlag && _fd >= 0)
     {
         gracefulShutdown("Ctrl+C");
         return;
     }
 
-    // Otherwise just close
+    // otherwise just close
     if (_fd >= 0)
     {
         close(_fd);

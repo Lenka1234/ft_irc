@@ -1,174 +1,271 @@
 #!/usr/bin/env bash
-set -u
-set -o pipefail
+set -euo pipefail
 
-HOST="127.0.0.1"
-PORT="6667"
-PASS="mypassword"
-CHAN="#t"
+PORT="${1:-6667}"
+PASS="${2:-mypassword}"
+HOST="${3:-127.0.0.1}"
+# Use a channel that the bot will NOT auto-join by default.
+CHAN_MAIN="${4:-#t_cmd_${$}}"
 
-# Set KEEP_LOGS=1 to keep the temp dir after exit
-KEEP_LOGS="${KEEP_LOGS:-0}"
-
-TMPDIR="$(mktemp -d)"
-FIFO_A="$TMPDIR/a.in"
-FIFO_B="$TMPDIR/b.in"
-FIFO_C="$TMPDIR/c.in"
-OUT_A="$TMPDIR/a.out"
-OUT_B="$TMPDIR/b.out"
-OUT_C="$TMPDIR/c.out"
-
+TMPDIR=$(mktemp -d)
 echo "[SCRIPT] TMPDIR=$TMPDIR"
 
-cleanup() {
-  # Close persistent FIFO writer FDs if open
-  exec 3>&- 2>/dev/null || true
-  exec 4>&- 2>/dev/null || true
-  exec 5>&- 2>/dev/null || true
+mkfifo "$TMPDIR/A.in" "$TMPDIR/B.in" "$TMPDIR/C.in"
 
-  [[ -n "${PID_A:-}" ]] && kill "$PID_A" 2>/dev/null || true
-  [[ -n "${PID_B:-}" ]] && kill "$PID_B" 2>/dev/null || true
-  [[ -n "${PID_C:-}" ]] && kill "$PID_C" 2>/dev/null || true
-  [[ -n "${TAIL_A:-}" ]] && kill "$TAIL_A" 2>/dev/null || true
-  [[ -n "${TAIL_B:-}" ]] && kill "$TAIL_B" 2>/dev/null || true
-  [[ -n "${TAIL_C:-}" ]] && kill "$TAIL_C" 2>/dev/null || true
+# netcat flags
+NC_ARGS=(-C)
+if nc -h 2>&1 | grep -q -- " -q "; then
+  NC_ARGS+=(-q 1)
+elif nc -h 2>&1 | grep -q -- " -N"; then
+  NC_ARGS+=(-N)
+fi
 
-  if [ "$KEEP_LOGS" = "1" ]; then
-    echo "[SCRIPT] Keeping logs in: $TMPDIR"
-    echo "[SCRIPT] View with:"
-    echo "  cat $OUT_A"
-    echo "  cat $OUT_B"
-    echo "  cat $OUT_C"
-  else
-    rm -rf "$TMPDIR"
-  fi
+nc "${NC_ARGS[@]}" "$HOST" "$PORT" <"$TMPDIR/A.in" >"$TMPDIR/A.out" 2>&1 & PID_A=$!
+nc "${NC_ARGS[@]}" "$HOST" "$PORT" <"$TMPDIR/B.in" >"$TMPDIR/B.out" 2>&1 & PID_B=$!
+nc "${NC_ARGS[@]}" "$HOST" "$PORT" <"$TMPDIR/C.in" >"$TMPDIR/C.out" 2>&1 & PID_C=$!
+
+cleanup(){
+  set +e
+  kill "$PID_A" "$PID_B" "$PID_C" 2>/dev/null
+  rm -rf "$TMPDIR"
 }
 trap cleanup EXIT
 
-# clear old nc instances
-pkill -f "nc -C ${HOST} ${PORT}" 2>/dev/null || true
+send(){
+  local who="$1"; shift
+  printf "%s\r\n" "$*" >"$TMPDIR/${who}.in"
+}
 
-mkfifo "$FIFO_A" "$FIFO_B" "$FIFO_C"
+expect(){
+  local who="$1"; shift
+  local re="$1"; shift
+  local file="$TMPDIR/${who}.out"
+  local t=0
+  while [ $t -lt 60 ]; do
+    if grep -qE "$re" "$file"; then
+      return 0
+    fi
+    sleep 0.1
+    t=$((t+1))
+  done
+  echo "[FAIL] expected in $who: $re"
+  echo "---- tail $who ----"
+  tail -n 40 "$file" || true
+  echo "--------------"
+  return 1
+}
 
-: > "$OUT_A"; : > "$OUT_B"; : > "$OUT_C"
+# ---------- bootstrap ----------
+send A "PASS $PASS"
+send A "NICK a"
+send A "USER a 0 * :A"
+expect A ":ircserv 001 a"
 
-# Tail outputs (line-buffered)
-stdbuf -oL tail -n +1 -F "$OUT_A" | stdbuf -oL sed 's/^/[A] /' & TAIL_A=$!
-stdbuf -oL tail -n +1 -F "$OUT_B" | stdbuf -oL sed 's/^/[B] /' & TAIL_B=$!
-stdbuf -oL tail -n +1 -F "$OUT_C" | stdbuf -oL sed 's/^/[C] /' & TAIL_C=$!
+send A "JOIN $CHAN_MAIN"
+expect A "JOIN $CHAN_MAIN"
+expect A ":ircserv 353 a = $CHAN_MAIN"
+expect A ":ircserv 366 a $CHAN_MAIN"
 
-# Start persistent nc clients
-nc -C "$HOST" "$PORT" <"$FIFO_A" >>"$OUT_A" 2>&1 & PID_A=$!
-nc -C "$HOST" "$PORT" <"$FIFO_B" >>"$OUT_B" 2>&1 & PID_B=$!
-nc -C "$HOST" "$PORT" <"$FIFO_C" >>"$OUT_C" 2>&1 & PID_C=$!
+send B "PASS $PASS"
+send B "NICK b"
+send B "USER b 0 * :B"
+expect B ":ircserv 001 b"
 
+send B "JOIN $CHAN_MAIN"
+expect B "JOIN $CHAN_MAIN"
+expect B ":ircserv 353 b = $CHAN_MAIN"
+expect B ":ircserv 366 b $CHAN_MAIN"
+expect A ":b!b@localhost JOIN $CHAN_MAIN"
 
-# (opening for writing blocks until nc has opened read end; nc is already started above)
-exec 3>"$FIFO_A"
-exec 4>"$FIFO_B"
-exec 5>"$FIFO_C"
+send C "PASS $PASS"
+send C "NICK c"
+send C "USER c 0 * :C"
+expect C ":ircserv 001 c"
 
-sendA(){ printf "%b" "$1" >&3; }
-sendB(){ printf "%b" "$1" >&4; }
-sendC(){ printf "%b" "$1" >&5; }
-
-sleep 0.4
-
-# ---- Setup: register all ----
-sendA "PASS $PASS\nNICK a\nUSER a 0 * :A\nJOIN $CHAN\n"
-sleep 0.4
-sendB "PASS $PASS\nNICK b\nUSER b 0 * :B\nJOIN $CHAN\n"
-sleep 0.4
-sendC "PASS $PASS\nNICK c\nUSER c 0 * :C\n"
-sleep 0.4
-
+# ---------- KICK tests ----------
 echo "=== KICK tests ==="
-sendB "KICK $CHAN a :try kick op\n"               # 482
-sleep 0.4
-sendC "KICK $CHAN b :not even there\n"            # 442
-sleep 0.4
-sendA "KICK $CHAN c :not in channel\n"            # 441
-sleep 0.4
-sendA "KICK $CHAN b :bye bye with spaces\n"       # broadcast + remove
-sleep 0.4
-sendB "PRIVMSG $CHAN :am i still here\n"          # 404
-sleep 0.4
+# non-op B kick
+send B "KICK $CHAN_MAIN a :try kick op"
+expect B ":ircserv 482 b $CHAN_MAIN"
+# not-on-channel C kick
+send C "KICK $CHAN_MAIN b :not even there"
+expect C ":ircserv 442 c $CHAN_MAIN"
+# kick target not in channel
+send A "KICK $CHAN_MAIN c :not in channel"
+expect A ":ircserv 441 a c $CHAN_MAIN"
+# valid kick
+send A "KICK $CHAN_MAIN b :bye bye with spaces"
+expect A ":a!a@localhost KICK $CHAN_MAIN b"
+expect B ":a!a@localhost KICK $CHAN_MAIN b"
+# kicked user cannot talk
+send B "PRIVMSG $CHAN_MAIN :am i still here"
+expect B ":ircserv 404 b $CHAN_MAIN"
 
+# ---------- INVITE +i consumption tests ----------
 echo "=== INVITE +i consumption tests ==="
-sendA "MODE $CHAN +i\n"
-sleep 0.4
-sendB "JOIN $CHAN\n"                              # 473
-sleep 0.4
-sendA "INVITE b $CHAN\n"                          # INVITE + 341
-sleep 0.4
-sendB "JOIN $CHAN\n"                              # succeeds
-sleep 0.4
-sendB "PART $CHAN :leaving\n"
-sleep 0.4
-sendB "JOIN $CHAN\n"                              # 473 again
-sleep 0.4
-sendA "INVITE b $CHAN\n"
-sleep 0.4
-sendB "JOIN $CHAN\n"                              # succeeds
-sleep 0.4
+send A "MODE $CHAN_MAIN +i"
+expect A ":a!a@localhost MODE $CHAN_MAIN \+i"
+# B cannot rejoin
+send B "JOIN $CHAN_MAIN"
+expect B ":ircserv 473 b $CHAN_MAIN"
+# invite B
+send A "INVITE b $CHAN_MAIN"
+expect A ":ircserv 341 a b $CHAN_MAIN"
+expect B ":a!a@localhost INVITE b $CHAN_MAIN"
+# B joins after invite
+send B "JOIN $CHAN_MAIN"
+expect B ":b!b@localhost JOIN $CHAN_MAIN"
+expect A ":b!b@localhost JOIN $CHAN_MAIN"
+# B parts
+send B "PART $CHAN_MAIN :leaving"
+expect B ":b!b@localhost PART $CHAN_MAIN"
+expect A ":b!b@localhost PART $CHAN_MAIN"
+# B cannot rejoin until re-invited
+send B "JOIN $CHAN_MAIN"
+expect B ":ircserv 473 b $CHAN_MAIN"
+# invite again
+send A "INVITE b $CHAN_MAIN"
+expect A ":ircserv 341 a b $CHAN_MAIN"
+expect B ":a!a@localhost INVITE b $CHAN_MAIN"
+# join again
+send B "JOIN $CHAN_MAIN"
+expect B ":b!b@localhost JOIN $CHAN_MAIN"
+expect A ":b!b@localhost JOIN $CHAN_MAIN"
 
+# ---------- MODE corner case tests ----------
 echo "=== MODE corner case tests ==="
-sendA "MODE $CHAN +it\n"
-sleep 0.4
-sendA "MODE $CHAN +kl secret 5\n"
-sleep 0.4
-sendA "MODE $CHAN +k\n"                           # 461
-sleep 0.4
-sendA "MODE $CHAN +o\n"                           # 461
-sleep 0.4
-sendA "MODE $CHAN -k\nMODE $CHAN -l\n"
-sleep 0.4
+# combined mode no params needed
+send B "MODE $CHAN_MAIN +it"
+expect A ":b!b@localhost MODE $CHAN_MAIN \+it"
+# +kl with params
+send A "MODE $CHAN_MAIN +kl secret 5"
+expect B ":a!a@localhost MODE $CHAN_MAIN \+kl secret 5"
+# not enough params
+send A "MODE $CHAN_MAIN +k"
+expect A ":ircserv 461 a MODE :Not enough parameters"
+# +o missing param
+send A "MODE $CHAN_MAIN +o"
+expect A ":ircserv 461 a MODE :Not enough parameters"
+# -k/-l no params
+send B "MODE $CHAN_MAIN -k"
+send B "MODE $CHAN_MAIN -l"
+expect A ":b!b@localhost MODE $CHAN_MAIN -k"
+expect A ":b!b@localhost MODE $CHAN_MAIN -l"
 
+# ---------- JOIN multi-channel + key list tests ----------
 echo "=== JOIN multi-channel + key list tests ==="
-sendA "JOIN #a\nJOIN #b\nMODE #a +k keyA\nMODE #b +k keyB\n"
-sleep 0.6
-sendC "JOIN #a,#b keyA,keyB\n"
-sleep 0.6
-sendC "PART #a,#b :reset\n"
-sleep 0.4
-sendC "JOIN #a,#b wrongA,wrongB\n"                # expect 475s
-sleep 0.6
+CHAN_A="#a_${$}"; CHAN_B="#b_${$}"
+send A "JOIN $CHAN_A"
+expect A ":ircserv 353 a = $CHAN_A"
+expect A ":ircserv 366 a $CHAN_A"
 
+send A "JOIN $CHAN_B"
+expect A ":ircserv 353 a = $CHAN_B"
+expect A ":ircserv 366 a $CHAN_B"
+
+send A "MODE $CHAN_A +k keyA"
+expect A ":a!a@localhost MODE $CHAN_A \+k keyA"
+
+send A "MODE $CHAN_B +k keyB"
+expect A ":a!a@localhost MODE $CHAN_B \+k keyB"
+
+# C tries join with good keys
+send C "JOIN $CHAN_A,$CHAN_B keyA,keyB"
+expect C ":c!c@localhost JOIN $CHAN_A"
+expect C ":c!c@localhost JOIN $CHAN_B"
+
+# cleanup
+send C "PART $CHAN_A,$CHAN_B :reset"
+expect A ":c!c@localhost PART $CHAN_A"
+expect A ":c!c@localhost PART $CHAN_B"
+
+# join with wrong keys
+send C "JOIN $CHAN_A,$CHAN_B wrongA,wrongB"
+expect C ":ircserv 475 c $CHAN_A"
+expect C ":ircserv 475 c $CHAN_B"
+
+# ---------- JOIN polish tests ----------
 echo "=== JOIN polish tests (whitespace + empty items + missing keys) ==="
+# JOIN #a,,#b keyA,,keyB should join #a and #b
+send C "JOIN $CHAN_A,,${CHAN_B} keyA,,keyB"
+expect C ":c!c@localhost JOIN $CHAN_A"
+expect C ":c!c@localhost JOIN $CHAN_B"
+# PART cleanup
+send C "PART $CHAN_A,$CHAN_B :prep"
+expect A ":c!c@localhost PART $CHAN_A"
+expect A ":c!c@localhost PART $CHAN_B"
 
-# Empty item in channel list should just skip it (should JOIN #a and #b)
-sendC "JOIN #a,,#b keyA,,keyB\n"
-sleep 0.6
+# whitespace tolerant join
+send C "JOIN   $CHAN_A,   $CHAN_B   keyA,   keyB"
+expect C ":c!c@localhost JOIN $CHAN_A"
+expect C ":c!c@localhost JOIN $CHAN_B"
 
-# Whitespace tolerance
-sendC "PART #a,#b :prep\n"
-sleep 0.4
-sendC "JOIN   #a,#b   keyA,keyB\n"
-sleep 0.6
-sendC "PRIVMSG #a :hi\n"
-sendC "PRIVMSG #b :hi\n"
+# PRIVMSG requires membership
+send C "PRIVMSG $CHAN_A :hi"
+expect C ":ircserv 404 c $CHAN_A"
 
-# Missing second key (should fail #b if it has +k, succeed only if no +k)
-sendC "PART #a,#b :reset3\n"
-sleep 0.4
-sendC "JOIN #a,#b keyA,\n"
-sleep 0.6
+# cleanup
+send C "PART $CHAN_A,$CHAN_B :reset3"
 
+# missing key for second channel
+send C "JOIN $CHAN_A,$CHAN_B keyA,"
+expect C ":c!c@localhost JOIN $CHAN_A"
+expect C ":ircserv 475 c $CHAN_B"
+
+# ---------- NOTICE tests ----------
 echo "=== NOTICE tests (silent on bad targets) ==="
-sendA "NOTICE b :hello via notice\n"
-sleep 0.4
-sendA "NOTICE $CHAN :channel notice\n"
-sleep 0.4
+send A "NOTICE b :hello via notice"
+expect B ":a!a@localhost NOTICE b"
+# channel notice
+send A "NOTICE ${CHAN_MAIN} :channel notice"
+expect B ":a!a@localhost NOTICE ${CHAN_MAIN}"
+# bad targets should be silent (no numerics)
+send A "NOTICE noSuchNick :should be silent"
+send A "NOTICE #noSuchChan :should be silent"
+# give it a moment and ensure no 401/403 for NOTICE
+sleep 0.3
+if grep -qE ":ircserv 401 a|:ircserv 403 a" "$TMPDIR/A.out"; then
+  echo "[FAIL] NOTICE produced error numerics"; exit 1
+fi
 
-# These should produce NO numeric errors, and probably no output at all:
-sendA "NOTICE noSuchNick :should be silent\n"
-sendA "NOTICE #noSuchChan :should be silent\n"
-sleep 0.4
+# ---------- Operator reassignment tests ----------
+echo "=== OP reassignment tests (PART/QUIT) ==="
+OPCHAN="#op_${$}"
+# A creates OPCHAN, B joins (B not op)
+send A "JOIN $OPCHAN"
+send B "JOIN $OPCHAN"
+expect B ":ircserv 353 b = $OPCHAN" 
+# sanity: @a present, @b absent
+send B "NAMES $OPCHAN"
+expect B " 353 b = $OPCHAN :.*@a"
+if grep -qE " 353 b = $OPCHAN :.*@b" "$TMPDIR/B.out"; then
+  echo "[FAIL] B unexpectedly operator before reassignment"; exit 1
+fi
 
+# A QUIT, server should ensure someone is op (auto-promote) so B becomes @b
+send A "QUIT :bye"
+expect B ":a!a@localhost QUIT :bye"
+# request NAMES and look for @b
+send B "NAMES $OPCHAN"
+expect B " 353 b = $OPCHAN :.*@b"
+
+# PART reassignment (B op leaves -> C becomes op)
+OPCHAN2="#op2_${$}"
+send B "JOIN $OPCHAN2"
+expect B " 353 b = $OPCHAN2 :.*@b"
+send C "JOIN $OPCHAN2"
+expect C " 353 c = $OPCHAN2" 
+# B PART should trigger promotion of C if no ops remain
+send B "PART $OPCHAN2 :bye"
+expect C ":b!b@localhost PART $OPCHAN2"
+# request NAMES and expect @c
+send C "NAMES $OPCHAN2"
+expect C " 353 c = $OPCHAN2 :.*@c"
+
+# ---------- QUIT tests ----------
 echo "=== QUIT tests ==="
-# Have B quit; A should see :b!b@localhost QUIT :bye bye
-sendB "QUIT :bye bye\n"
-sleep 0.6
+# C quits and B should see it
+send C "QUIT :bye bye"
+expect B ":c!c@localhost QUIT :bye bye"
 
 echo "=== Done ==="
-sleep 5
