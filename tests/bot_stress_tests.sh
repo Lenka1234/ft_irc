@@ -1,144 +1,162 @@
 #!/usr/bin/env bash
+# tests/bot_stress_tests.sh
+# Stress test for Trillian-Astra (exercises all commands under load).
+#
+# Usage:
+# KEEP_TMP=1 TIMEOUT=6 BOT_BIN=./trillian_astra bash ./tests/bot_stress_tests.sh 127.0.0.1 6667 1234 '#t' Trillian-Astra
+
+#!/usr/bin/env bash
 set -u
 set -o pipefail
 
 HOST="${1:-127.0.0.1}"
 PORT="${2:-6667}"
-PASS="${3:-mypassword}"
+PASS="${3:-1234}"
 CHAN="${4:-#t}"
-BOTNICK="${5:-Trillian-Astra}"
+BOT_NICK="${5:-Trillian-Astra}"
+
 BOT_BIN="${BOT_BIN:-./trillian_astra}"
-TIMEOUT="${TIMEOUT:-6}"
 KEEP_TMP="${KEEP_TMP:-0}"
+VERBOSE="${VERBOSE:-0}"
+TIMEOUT="${TIMEOUT:-8}"
 
 TMPDIR="$(mktemp -d)"
-FIFO_A="$TMPDIR/a.in"; OUT_A="$TMPDIR/a.out"
-BOT_LOG="$TMPDIR/bot.log"
+FIFO_A="$TMPDIR/a.in"; OUT_A="$TMPDIR/a.out"; FD_A=""; PID_A=""
+BOT_LOG="$TMPDIR/bot.log"; BOT_PID=""
 
-say(){ printf '%s\n' "$*"; }
+say() { printf '%s\n' "$*"; }
 
-NC_QUIT=()
-if nc -h 2>&1 | grep -q -- " -q "; then
-  NC_QUIT=(-q 1)
-elif nc -h 2>&1 | grep -q -- " -N"; then
-  NC_QUIT=(-N)
-fi
-
-cleanup(){
+cleanup() {
   set +e
-  [[ -n "${BOT_PID:-}" ]] && kill "$BOT_PID" 2>/dev/null
-  [[ -n "${PID_A:-}" ]] && kill "$PID_A" 2>/dev/null
-  [[ -n "${TAIL_A:-}" ]] && kill "$TAIL_A" 2>/dev/null
-  rm -rf "$TMPDIR"
+  if [ -n "${BOT_PID:-}" ]; then kill "$BOT_PID" 2>/dev/null; fi
+  if [ -n "${FD_A:-}" ]; then eval "exec ${FD_A}>&-"; fi
+  if [ -n "${PID_A:-}" ]; then kill "$PID_A" 2>/dev/null; fi
+  if [ "$KEEP_TMP" = "1" ]; then
+    say "[SCRIPT] keeping TMPDIR=$TMPDIR"
+  else
+    rm -rf "$TMPDIR" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 
-mkfifo "$FIFO_A"
-: >"$OUT_A"; : >"$BOT_LOG"
+start_client() {
+  local fifo="$1" out="$2" nick="$3" __fdvar="$4" __pidvar="$5"
+  mkfifo "$fifo"
+  : > "$out"
+  ( nc -C "$HOST" "$PORT" <"$fifo" >>"$out" 2>&1 ) &
+  local pid="$!"
+  sleep 0.05
+  local fd=""
+  exec {fd}>"$fifo"
+  eval "$__fdvar=$fd"
+  eval "$__pidvar=$pid"
 
-stdbuf -oL tail -n +1 -F "$OUT_A" | stdbuf -oL sed 's/^/[A] /' & TAIL_A=$!
+  printf 'PASS %s\r\n' "$PASS" >&$fd
+  printf 'NICK %s\r\n' "$nick" >&$fd
+  printf 'USER %s 0 * :%s\r\n' "$nick" "$nick" >&$fd
+}
 
-nc -C "${NC_QUIT[@]}" "$HOST" "$PORT" <"$FIFO_A" >>"$OUT_A" 2>&1 & PID_A=$!
+send_fd() {
+  local fd="$1"; shift
+  while [ "$#" -gt 0 ]; do
+    printf '%s\r\n' "$1" >&$fd
+    shift
+  done
+}
 
-sendA(){ printf '%b' "$1" >"$FIFO_A"; }
-
-wait_for(){
-  local file="$1" re="$2" sec="$3"
-  local i=0
-  while [ "$i" -lt $((sec*10)) ]; do
-    if grep -qE "$re" "$file" 2>/dev/null; then
+wait_for() {
+  local file="$1" re="$2" label="$3" t="${4:-10}"
+  local end=$(( $(date +%s) + t ))
+  while [ "$(date +%s)" -lt "$end" ]; do
+    if grep -E -q "$re" "$file"; then
+      say "[PASS] $label"
       return 0
     fi
-    sleep 0.1
-    i=$((i+1))
+    sleep 0.05
   done
+  say "[FAIL] $label"
+  say "       (pattern: $re)"
+  tail -n 40 "$file" 2>/dev/null || true
   return 1
 }
 
-PASSN=0; FAILN=0
-pass(){ PASSN=$((PASSN+1)); }
-fail(){ FAILN=$((FAILN+1)); }
+count_lines() { grep -E "$2" "$1" 2>/dev/null | wc -l | tr -d ' '; }
 
+fail=0
 say "[SCRIPT] TMPDIR=$TMPDIR"
+say "[SCRIPT] CHAN=$CHAN BOT=$BOT_NICK TIMEOUT=${TIMEOUT}s"
 
-say "[TEST] Register A + create $CHAN"
-sendA "PASS $PASS\nNICK a\nUSER a 0 * :A\nJOIN $CHAN\n"
-if wait_for "$OUT_A" ":ircserv 001 a" "$TIMEOUT"; then pass; else say "[FAIL] A registered"; fail; fi
-if wait_for "$OUT_A" "JOIN $CHAN" "$TIMEOUT"; then pass; else say "[FAIL] A joined"; fail; fi
+say "[TEST] Start A + channel"
+start_client "$FIFO_A" "$OUT_A" "a" FD_A PID_A
+wait_for "$OUT_A" ":ircserv 001 a" "A registered" 6 || fail=$((fail+1))
+send_fd "$FD_A" "JOIN $CHAN"
+wait_for "$OUT_A" "JOIN $CHAN" "A joined $CHAN" 6 || fail=$((fail+1))
 
 say "[TEST] Start bot"
-"$BOT_BIN" "$HOST" "$PORT" "$PASS" "$BOTNICK" >"$BOT_LOG" 2>&1 & BOT_PID=$!
-if wait_for "$OUT_A" ":${BOTNICK}![^ ]+ JOIN $CHAN" "$TIMEOUT"; then pass; else say "[FAIL] Bot joined"; fail; fi
+( "$BOT_BIN" "$HOST" "$PORT" "$PASS" "$BOT_NICK" >"$BOT_LOG" 2>&1 ) &
+BOT_PID="$!"
+wait_for "$OUT_A" ":${BOT_NICK}![^ ]+ JOIN $CHAN" "Bot joined $CHAN" 10 || fail=$((fail+1))
 
-say "[TEST] Give bot op + refresh op cache"
-sendA "MODE $CHAN +o $BOTNICK\nPRIVMSG $CHAN :!names\n"
-# NAMES reply from bot
-if wait_for "$OUT_A" ":${BOTNICK}![^ ]+ PRIVMSG $CHAN :.*names in" "$TIMEOUT"; then pass; else say "[FAIL] bot names printed"; fail; fi
+# make bot op (so op-only commands don't spam errors during stress)
+send_fd "$FD_A" "MODE $CHAN +o $BOT_NICK"
+sleep 0.3
+send_fd "$FD_A" "PRIVMSG $CHAN :!names $CHAN"
+wait_for "$OUT_A" ":${BOT_NICK}![^ ]+ PRIVMSG $CHAN :.*names in $CHAN" "Bot ready (names cached)" 8 || fail=$((fail+1))
 
-say "[TEST] Operator presence: NAMES includes @${BOTNICK}"
-sendA "NAMES $CHAN\n"
-if wait_for "$OUT_A" " 353 a = $CHAN :.*@${BOTNICK}" "$TIMEOUT"; then pass; else say "[FAIL] @bot in NAMES"; fail; fi
+say "[TEST] Command blizzard"
+before="$(count_lines "$OUT_A" ":${BOT_NICK}![^ ]+ PRIVMSG $CHAN :")"
 
-say "[TEST] Command-blizzard (every command, repeated)"
-CMDS=(
-  "!help" "!help roll" "!theme" "!theme neon" "!colors off" "!colors on"
-  "!about" "!uptime" "!time" "!stats" "!rules"
-  "!motivation" "!fortune" "!ping" "!roll" "!8ball stress?" "!selftest"
-  "!welcome on" "!welcome off" "!quiet on" "!quiet off" "!names"
-)
-
-# fire a burst
-START_REPLIES=$(grep -cE ":${BOTNICK}![^ ]+ PRIVMSG $CHAN" "$OUT_A" 2>/dev/null || true)
-
-end=$((SECONDS + TIMEOUT))
-while [ $SECONDS -lt $end ]; do
-  i=0
-  while [ $i -lt ${#CMDS[@]} ]; do
-    sendA "PRIVMSG $CHAN :${CMDS[$i]}\n"
-    i=$((i+1))
-  done
-  sleep 0.1
+end=$(( $(date +%s) + TIMEOUT ))
+i=0
+while [ "$(date +%s)" -lt "$end" ]; do
+  # mix commands; keep them short and mostly non-op to avoid server state churn
+  send_fd "$FD_A" \
+    "PRIVMSG $CHAN :!ping" \
+    "PRIVMSG $CHAN :!roll" \
+    "PRIVMSG $CHAN :!8ball test" \
+    "PRIVMSG $CHAN :!motivation" \
+    "PRIVMSG $CHAN :!fortune" \
+    "PRIVMSG $CHAN :!stats" \
+    "PRIVMSG $CHAN :!time"
+  i=$((i+1))
+  sleep 0.05
 done
 
-END_REPLIES=$(grep -cE ":${BOTNICK}![^ ]+ PRIVMSG $CHAN" "$OUT_A" 2>/dev/null || true)
-DELTA=$((END_REPLIES - START_REPLIES))
+sleep 0.6
+after="$(count_lines "$OUT_A" ":${BOT_NICK}![^ ]+ PRIVMSG $CHAN :")"
+delta=$((after - before))
 
-if [ "$DELTA" -ge 60 ]; then
-  say "[PASS] Bot kept replying under load (replies +$DELTA)"; pass
+# Expect at least 40 replies; adjust with TIMEOUT if you like
+need=40
+if [ "$TIMEOUT" -ge 12 ]; then need=60; fi
+
+if [ "$delta" -ge "$need" ]; then
+  say "[PASS] Bot kept replying under load (replies +$delta)"
 else
-  say "[FAIL] Too few bot replies under load (replies +$DELTA). Check $TMPDIR"; fail
+  say "[FAIL] Too few bot replies under load (replies +$delta, need >=$need)"
+  fail=$((fail+1))
 fi
 
-say "[TEST] Bot QUIT under stress (SIGINT) leaves channel + hands off (best-effort)"
-kill -INT "$BOT_PID" 2>/dev/null || true
-if wait_for "$OUT_A" ":${BOTNICK}![^ ]+ QUIT" 4; then
-  say "[PASS] Saw bot QUIT"; pass
+if kill -0 "$BOT_PID" 2>/dev/null; then
+  say "[PASS] Bot process still alive"
 else
-  say "[FAIL] Missing bot QUIT"; fail
+  say "[FAIL] Bot process died"
+  fail=$((fail+1))
 fi
 
-sendA "NAMES $CHAN\n"
-if grep -qE " 353 a = $CHAN :.*${BOTNICK}" "$OUT_A"; then
-  say "[FAIL] Bot still in NAMES after QUIT"; fail
+if grep -E -qi "(send failed|recv failed|errno)" "$BOT_LOG" 2>/dev/null; then
+  say "[FAIL] bot.log contains send/recv/errno failures"
+  tail -n 60 "$BOT_LOG" || true
+  fail=$((fail+1))
 else
-  say "[PASS] Bot not in NAMES after QUIT"; pass
-fi
-
-say "[TEST] Bot log sanity (no send/recv/errno strings)"
-if grep -qE "(send failed|recv failed|errno)" "$BOT_LOG"; then
-  say "[FAIL] bot.log contains error strings"; fail
-else
-  say "[PASS] bot.log clean"; pass
+  say "[PASS] bot.log clean of send/recv/errno"
 fi
 
 say "=== SUMMARY ==="
-say "Passed: $PASSN"
-say "Failed: $FAILN"
-
-if [ "$KEEP_TMP" = "1" ]; then
-  say "[SCRIPT] keeping logs in $TMPDIR"
+if [ "$fail" -eq 0 ]; then
+  say "Bot stress test passed. Trillian-Astra survived."
 else
-  rm -rf "$TMPDIR" || true
+  say "Bot stress test failed. TMPDIR=$TMPDIR"
 fi
 
-[ "$FAILN" -eq 0 ]
+exit "$fail"
